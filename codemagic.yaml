@@ -1,0 +1,142 @@
+# iOS CI for Chorezilla.
+#
+# The Workflow Editor "Default Workflow" builds an IPA and publishes it to
+# App Store Connect on every run, including pull requests, using the build
+# number in pubspec.yaml (1.0.6+31). Apple rejects that upload once 31
+# already exists. This file replaces that behavior for the events below.
+#
+# ios-pull-request  pull requests: test and build only. No App Store Connect.
+# ios-app-store     push to main, and tags: test, build, upload the IPA.
+#                   Build number is max(App Store, TestFlight) + 1, and never
+#                   lower than the pubspec build number. Version name stays
+#                   the pubspec name (1.0.6 until that line changes).
+#
+# Auth is the App Store Connect API key already stored in Codemagic
+# (Team settings → Integrations → Developer Portal). The name below has to
+# match that key. Nothing in this file is a secret.
+#
+# Android versionCode is still the pubspec build number. This app's
+# Codemagic workflow does not build or publish Android.
+
+workflows:
+  ios-pull-request:
+    name: iOS pull request
+    max_build_duration: 60
+    environment:
+      ios_signing:
+        distribution_type: app_store
+        bundle_identifier: com.chorezilla.chorezilla
+      flutter: stable
+      xcode: latest
+    triggering:
+      events:
+        - pull_request
+      branch_patterns:
+        - pattern: "*"
+          include: true
+          source: true
+      cancel_previous_builds: true
+    scripts:
+      - name: Install dependencies
+        script: flutter pub get
+      - name: Install CocoaPods dependencies
+        script: |
+          if find . -name Podfile -print -quit | grep -q .; then
+            find . -name Podfile -execdir pod install \;
+          else
+            echo "No Podfile. Swift Package Manager resolves iOS plugins during the build."
+          fi
+      - name: Run tests
+        script: flutter test
+      - name: Set up code signing settings on Xcode project
+        script: xcode-project use-profiles
+      - name: Build iOS IPA
+        script: |
+          set -euo pipefail
+          resolved=$(bash tools/resolve_ios_build_number.sh --pubspec-only)
+          BUILD_NAME=$(printf '%s\n' "$resolved" | sed -n 's/^BUILD_NAME=//p')
+          BUILD_NUMBER=$(printf '%s\n' "$resolved" | sed -n 's/^BUILD_NUMBER=//p')
+          case "$BUILD_NAME" in
+            ""|*[!0-9.]*) echo "Refusing version name: ${BUILD_NAME}"; exit 1 ;;
+          esac
+          case "$BUILD_NUMBER" in
+            ""|*[!0-9]*) echo "Refusing build number: ${BUILD_NUMBER}"; exit 1 ;;
+          esac
+          echo "Pull request build ${BUILD_NAME}+${BUILD_NUMBER}. Not publishing to App Store Connect."
+          flutter build ipa --release \
+            --build-name="$BUILD_NAME" \
+            --build-number="$BUILD_NUMBER" \
+            --export-options-plist=/Users/builder/export_options.plist
+    artifacts:
+      - build/ios/ipa/*.ipa
+      - /tmp/xcodebuild_logs/*.log
+
+  ios-app-store:
+    name: iOS App Store
+    max_build_duration: 60
+    integrations:
+      app_store_connect: codemagic
+    environment:
+      ios_signing:
+        distribution_type: app_store
+        bundle_identifier: com.chorezilla.chorezilla
+      vars:
+        # Public Apple ID from App Store Connect → General → App Information.
+        # https://apps.apple.com/us/app/chorezilla/id6760971448
+        APP_STORE_APPLE_ID: "6760971448"
+      flutter: stable
+      xcode: latest
+    triggering:
+      events:
+        - push
+        - tag
+      branch_patterns:
+        - pattern: main
+          include: true
+          source: true
+      tag_patterns:
+        - pattern: "*"
+          include: true
+      cancel_previous_builds: false
+    scripts:
+      - name: Install dependencies
+        script: flutter pub get
+      - name: Install CocoaPods dependencies
+        script: |
+          if find . -name Podfile -print -quit | grep -q .; then
+            find . -name Podfile -execdir pod install \;
+          else
+            echo "No Podfile. Swift Package Manager resolves iOS plugins during the build."
+          fi
+      - name: Run tests
+        script: flutter test
+      - name: Set up code signing settings on Xcode project
+        script: xcode-project use-profiles
+      - name: Build iOS App Store IPA
+        script: |
+          set -euo pipefail
+          resolved=$(bash tools/resolve_ios_build_number.sh)
+          BUILD_NAME=$(printf '%s\n' "$resolved" | sed -n 's/^BUILD_NAME=//p')
+          BUILD_NUMBER=$(printf '%s\n' "$resolved" | sed -n 's/^BUILD_NUMBER=//p')
+          case "$BUILD_NAME" in
+            ""|*[!0-9.]*) echo "Refusing version name: ${BUILD_NAME}"; exit 1 ;;
+          esac
+          case "$BUILD_NUMBER" in
+            ""|*[!0-9]*) echo "Refusing build number: ${BUILD_NUMBER}"; exit 1 ;;
+          esac
+          echo "flutter build ipa --build-name=${BUILD_NAME} --build-number=${BUILD_NUMBER}"
+          flutter build ipa --release \
+            --build-name="$BUILD_NAME" \
+            --build-number="$BUILD_NUMBER" \
+            --export-options-plist=/Users/builder/export_options.plist
+    artifacts:
+      - build/ios/ipa/*.ipa
+      - /tmp/xcodebuild_logs/*.log
+      - $HOME/Library/Developer/Xcode/DerivedData/**/Build/**/*.dSYM
+    publishing:
+      app_store_connect:
+        auth: integration
+        # Upload chorezilla.ipa only. Do not start TestFlight beta review
+        # or App Store review from here.
+        submit_to_testflight: false
+        submit_to_app_store: false
