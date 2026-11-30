@@ -11,6 +11,8 @@ import 'package:chorezilla/state/app_state.dart';
 import 'package:chorezilla/models/common.dart';
 import 'package:chorezilla/components/avatar_cosmetic_widgets.dart';
 
+import 'package:chorezilla/pages/parent_dashboard/starter_pack_page.dart';
+
 import 'edit_family_page.dart';
 import 'add_kids_page.dart';
 
@@ -110,6 +112,19 @@ class _ParentSetupPageState extends State<ParentSetupPage> {
                     MaterialPageRoute(builder: (_) => const AddKidsPage()),
                   );
                 },
+              ),
+            ),
+            const SizedBox(height: 8),
+
+            Card(
+              child: ListTile(
+                leading: Icon(Icons.auto_awesome_rounded, color: cs.primary),
+                title: const Text('Starter chore packs'),
+                subtitle: const Text(
+                  'Age-based chores you can assign in one tap',
+                ),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: () => openStarterPackPicker(context),
               ),
             ),
             const SizedBox(height: 8),

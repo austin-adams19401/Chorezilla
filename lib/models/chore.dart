@@ -96,6 +96,7 @@ class Chore {
     'defaultAssignees': defaultAssignees,
     'requiresApproval': requiresApproval,
     'bonusOnly': bonusOnly,
+    'isCustom': isCustom,
     'category': choreCategoryToString(category),
     'createdAt': createdAt?.toIso8601String(),
   };
@@ -117,6 +118,9 @@ class Chore {
           const [],
       requiresApproval: (m['requiresApproval'] as bool?) ?? false,
       bonusOnly: (m['bonusOnly'] as bool?) ?? false,
+      // Older cache files omit this. Missing means custom, matching the
+      // constructor and the Firestore reader.
+      isCustom: (m['isCustom'] as bool?) ?? true,
       category: choreCategoryFromString(m['category'] as String?),
       createdAt: parseIsoDateTimeOrNull(m['createdAt']),
     );
