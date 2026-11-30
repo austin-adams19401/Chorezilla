@@ -340,7 +340,12 @@ extension AppStateWrites on AppState {
     }
   }
 
-    Future<void> pickupBonusChore({
+    /// Claims today's bonus chore for [memberId].
+    ///
+    /// Returns true when a new assignment was created, false when this kid
+    /// already holds it. Throws when another kid claimed it first. The
+    /// message on that error is safe to show to the kid.
+    Future<bool> pickupBonusChore({
     required String memberId,
     required String choreId,
   }) async {
@@ -349,7 +354,7 @@ extension AppStateWrites on AppState {
 
     if (famId == null || fam == null) {
       debugPrint('pickupBonusChore: no family loaded, skipping');
-      return;
+      throw StateError('No family selected when calling pickupBonusChore');
     }
 
     // Find the chore + kid models
@@ -373,17 +378,22 @@ extension AppStateWrites on AppState {
 
     // Bonus chores should usually be marked bonusOnly in the template,
     // but we don't strictly require it here.
-    await repo.createBonusAssignment(
+    final result = await repo.createBonusAssignment(
       famId,
       chore: chore,
       member: member,
       settings: fam.settings,
+      familyMemberIds: members.map((m) => m.id),
     );
 
     debugPrint(
-      'pickupBonusChore: created bonus assignment for '
-      '${member.displayName} → ${chore.title}',
+      result.created
+          ? 'pickupBonusChore: created bonus assignment for '
+              '${member.displayName} → ${chore.title}'
+          : 'pickupBonusChore: ${member.displayName} already has '
+              '${chore.title}',
     );
+    return result.created;
   }
 
     Future<void> claimBonusChore({
@@ -410,6 +420,7 @@ extension AppStateWrites on AppState {
       chore: chore,
       member: kid,
       settings: fam.settings,
+      familyMemberIds: members.map((m) => m.id),
     );
   }
 

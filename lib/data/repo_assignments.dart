@@ -1,6 +1,13 @@
 // lib/data/repo_assignments.dart
 part of 'chorezilla_repo.dart';
 
+class _BonusClaimWrite {
+  const _BonusClaimWrite(this.decision, this.created);
+
+  final BonusClaimDecision decision;
+  final bool created;
+}
+
 extension AssignmentRepo on ChorezillaRepo {
   // Watchers (assignments)
   Stream<List<Assignment>> watchAssignmentsForMember(
@@ -143,83 +150,145 @@ Future<List<String>> assignChoreToMembers(
       '${d.month.toString().padLeft(2, '0')}-'
       '${d.day.toString().padLeft(2, '0')}';
 
-  Future<String?> createBonusAssignment(
+  /// Claims a bonus chore for [member] today.
+  ///
+  /// The lock is one events document per chore per day, created in the same
+  /// transaction as the assignment. Events is an existing family collection:
+  /// parents and kids can already read and create those docs, 1.0.6 never
+  /// lists them, and a get-by-id does not need a composite index. A missing
+  /// lock means nobody has claimed it yet, which is how older data behaves.
+  ///
+  /// [familyMemberIds] is used only to read the deterministic assignment ids
+  /// 1.0.6 already writes, so a new client will not take a job an older
+  /// client already holds. Throws [BonusAlreadyClaimedException] when
+  /// another kid owns the lock.
+  Future<BonusClaimResult> createBonusAssignment(
     String familyId, {
     required Chore chore,
     required Member member,
     required FamilySettings settings,
+    Iterable<String> familyMemberIds = const [],
   }) async {
     final db = firebaseDB;
     final assignmentsRef = assignmentsColl(db, familyId);
 
-    // Normalize "today"
     final now = DateTime.now();
     final today = DateTime(now.year, now.month, now.day);
     final dayKey = _dayKeyFor(today);
-
-    // Load *all* bonus assignments for this chore + day
-    final existingSnap = await assignmentsRef
-        .where('choreId', isEqualTo: chore.id)
-        .where('dayKey', isEqualTo: dayKey)
-        .where('bonus', isEqualTo: true)
-        .get();
-
-    // 1) If any assignment is already pending/completed → this bonus
-    //    chore is "taken" for the family today.
-    for (final doc in existingSnap.docs) {
-      final data = doc.data() as Map<String, dynamic>;
-      final status = (data['status'] as String?) ?? 'assigned';
-      if (status == 'pending' || status == 'completed') {
-        debugPrint(
-          'createBonusAssignment: chore=${chore.id} already completed/pending '
-          'for dayKey=$dayKey, skipping.',
-        );
-        return null;
-      }
-    }
-
-    // 2) If this kid already has a bonus assignment for this chore today,
-    //    don't create a duplicate.
-    final alreadyForKid = existingSnap.docs.any((doc) {
-      final data = doc.data() as Map<String, dynamic>;
-      final memberId = data['memberId'] as String? ?? '';
-      return memberId == member.id;
-    });
-
-    if (alreadyForKid) {
-      debugPrint(
-        'createBonusAssignment: kid=${member.id} already has bonus '
-        'assignment for chore=${chore.id} dayKey=$dayKey, skipping.',
-      );
-      return null;
-    }
-
-    // 3) Otherwise, create the new bonus assignment.
+    final assignmentId = bonusAssignmentDocId(
+      choreId: chore.id,
+      memberId: member.id,
+      dayKey: dayKey,
+    );
+    // families/{familyId}/events/bonus_claim_{choreId}_{dayKey}
+    final claimRef = eventsColl(db, familyId).doc(
+      bonusClaimDocId(choreId: chore.id, dayKey: dayKey),
+    );
+    final assignmentRef = assignmentsRef.doc(assignmentId);
+    final memberIds = <String>{
+      if (member.id.isNotEmpty) member.id,
+      for (final id in familyMemberIds)
+        if (id.isNotEmpty) id,
+    };
     final awards = calcAwards(difficulty: chore.difficulty, settings: settings);
 
-    final docId = 'bonus_${chore.id}_${member.id}_$dayKey';
-    final ref = assignmentsRef.doc(docId);
+    final written = await db.runTransaction((tx) async {
+      // Reads first. The claim doc is the atomic lock; assignment reads
+      // notice a job that 1.0.6 already handed out.
+      final claimSnap = await tx.get(claimRef);
+      final claimData = claimSnap.data() as Map<String, dynamic>?;
 
-    await ref.set({
-      'familyId': familyId,
-      'memberId': member.id,
-      'memberName': member.displayName,
-      'choreId': chore.id,
-      'choreTitle': chore.title,
-      'choreIcon': chore.icon,
-      'difficulty': chore.difficulty,
-      'xp': awards.xp,
-      'coinAward': awards.coins,
-      'requiresApproval': chore.requiresApproval,
-      'status': 'assigned',
-      'assignedAt': FieldValue.serverTimestamp(),
-      'createdAt': FieldValue.serverTimestamp(),
-      'due': Timestamp.fromDate(today),
-      'dayKey': dayKey,
-      'bonus': true,
-    }, SetOptions(merge: true));
+      final existing = <BonusAssignmentClaim>[];
+      var ownAssignmentExists = false;
+      for (final id in memberIds) {
+        final ref = assignmentsRef.doc(
+          bonusAssignmentDocId(
+            choreId: chore.id,
+            memberId: id,
+            dayKey: dayKey,
+          ),
+        );
+        final snap = await tx.get(ref);
+        if (id == member.id && snap.exists) {
+          // Never rewrite this doc. A second tap must not reset a completed
+          // assignment back to "assigned" and pay the kid again.
+          ownAssignmentExists = true;
+        }
+        if (!snap.exists) continue;
+        final data = snap.data() as Map<String, dynamic>? ?? {};
+        final storedMemberId = (data['memberId'] as String?)?.trim();
+        existing.add(
+          BonusAssignmentClaim(
+            memberId: storedMemberId != null && storedMemberId.isNotEmpty
+                ? storedMemberId
+                : id,
+            memberName: data['memberName'] as String?,
+            status: (data['status'] as String?) ?? 'assigned',
+          ),
+        );
+      }
 
-    return ref.id;
+      final decision = BonusClaimDecision.evaluate(
+        memberId: member.id,
+        claimExists: claimSnap.exists,
+        claimMemberId: claimData?['memberId'] as String?,
+        claimMemberName: claimData?['memberName'] as String?,
+        assignments: existing,
+      );
+      if (decision.denied) {
+        return _BonusClaimWrite(decision, false);
+      }
+
+      final created = !ownAssignmentExists;
+      if (!claimSnap.exists) {
+        tx.set(claimRef, {
+          'type': 'bonus_claim',
+          'familyId': familyId,
+          'choreId': chore.id,
+          'dayKey': dayKey,
+          'memberId': member.id,
+          'memberName': member.displayName,
+          'assignmentId': assignmentId,
+          'createdAt': FieldValue.serverTimestamp(),
+        });
+      }
+      if (created) {
+        tx.set(assignmentRef, {
+          'familyId': familyId,
+          'memberId': member.id,
+          'memberName': member.displayName,
+          'choreId': chore.id,
+          'choreTitle': chore.title,
+          'choreIcon': chore.icon,
+          'difficulty': chore.difficulty,
+          'xp': awards.xp,
+          'coinAward': awards.coins,
+          'requiresApproval': chore.requiresApproval,
+          'status': 'assigned',
+          'assignedAt': FieldValue.serverTimestamp(),
+          'createdAt': FieldValue.serverTimestamp(),
+          'due': Timestamp.fromDate(today),
+          'dayKey': dayKey,
+          'bonus': true,
+        });
+      }
+      return _BonusClaimWrite(decision, created);
+    });
+
+    if (written.decision.denied) {
+      final message =
+          written.decision.message ?? bonusClaimTakenMessage(null);
+      debugPrint(
+        'createBonusAssignment: chore=${chore.id} dayKey=$dayKey '
+        'denied for member=${member.id}: $message',
+      );
+      throw BonusAlreadyClaimedException(message);
+    }
+
+    return BonusClaimResult(
+      assignmentId: assignmentId,
+      created: written.created,
+    );
   }
 
     /// When a bonus assignment for a chore is completed (or marked pending),
