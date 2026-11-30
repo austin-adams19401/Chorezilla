@@ -1,0 +1,301 @@
+import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:chorezilla/models/chore.dart';
+
+/// Member fields a completion may increment by a stored delta.
+///
+/// Anything else in a ledger `counters` map is ignored so undo cannot write
+/// arbitrary member fields from a client-supplied map.
+const reversibleCounterFields = <String>{
+  'roomChoresCompleted',
+  'laundryChoresCompleted',
+  'dishChoresCompleted',
+  'trashChoresCompleted',
+  'petChoresCompleted',
+  'activeDays',
+};
+
+/// Category counter incremented by the badge pass, or null for `other`.
+String? categoryCounterField(ChoreCategory category) {
+  switch (category) {
+    case ChoreCategory.cleaning:
+      return 'roomChoresCompleted';
+    case ChoreCategory.laundry:
+      return 'laundryChoresCompleted';
+    case ChoreCategory.dishes:
+      return 'dishChoresCompleted';
+    case ChoreCategory.trash:
+      return 'trashChoresCompleted';
+    case ChoreCategory.petCare:
+      return 'petChoresCompleted';
+    case ChoreCategory.other:
+      return null;
+  }
+}
+
+/// What an undo can put back, and what it cannot.
+///
+/// Completions written by this version store an `undoLedger` on the
+/// assignment as the grants happen:
+///
+/// * `totalChoresCompleted` — 1 on the write that marks the chore completed.
+/// * `counters` — the category counter and `activeDays` the badge pass
+///   actually incremented. The completion transaction does not touch those.
+/// * `badgeCoins` — the coin bonus granted with badges for this completion.
+/// * `streak` — the previous and written `currentStreak`, `longestStreak`,
+///   and `lastActiveDate` when this completion's all-done streak update ran.
+/// * `dayMarker` — the previous and written `lastActiveDate` when the badge
+///   pass moved the active day and the streak update did not.
+///
+/// Undo subtracts those counter deltas and the badge coins, clamping at 0.
+/// Streak numbers and `lastActiveDate` are restored only while the member
+/// still holds the values this completion wrote. A later completion moves
+/// those fields, and the snapshot is no longer the current streak, so they
+/// are left alone.
+///
+/// Same-day limit: `activeDays` and `lastActiveDate` are recorded on the
+/// first completion that counted that day. Undoing that chore removes the
+/// day even if another chore was also completed that day, because the later
+/// chore stored a zero delta. Category counters, `totalChoresCompleted`, and
+/// badge coins are one grant per completion and reverse exactly.
+///
+/// Assignments completed before the ledger existed have no record of the
+/// category, `activeDays`, streak, or badge-coin grant. Undo still reverses
+/// XP, the stored coin award, and `totalChoresCompleted` (that counter goes
+/// up by exactly one in the same transaction that marks the chore completed).
+/// The other fields are not guessed.
+///
+/// The badge stays unlocked. Only its coin bonus is taken back, so doing the
+/// chore again does not pay that bonus a second time. `allTaskDaysCompleted`,
+/// `peakCoins`, and the weekend dates are not in the ledger; they are not
+/// reversed.
+///
+/// A second undo sees `status != completed` and returns. The ledger is also
+/// marked `reversed`, so putting the status back to completed without a new
+/// grant does not subtract again.
+int? epochMillis(Object? value) {
+  if (value == null) return null;
+  if (value is int) return value;
+  if (value is num) return value.toInt();
+  if (value is DateTime) return value.millisecondsSinceEpoch;
+  if (value is Timestamp) return value.millisecondsSinceEpoch;
+  return null;
+}
+
+int _nonNeg(Object? value) {
+  if (value is! num) return 0;
+  final n = value.toInt();
+  return n < 0 ? 0 : n;
+}
+
+int _clamp0(int value) => value < 0 ? 0 : value;
+
+int _intField(Map<String, dynamic> member, String key) {
+  final value = member[key];
+  if (value is num) return value.toInt();
+  return 0;
+}
+
+/// Ledger written by the completion transaction, before the badge pass merges
+/// category, active-day, and badge-coin grants.
+Map<String, dynamic> freshUndoLedger({
+  required int totalChoresCompleted,
+  required Map<String, dynamic> streak,
+}) {
+  return {
+    'v': 1,
+    'reversed': false,
+    'totalChoresCompleted': totalChoresCompleted,
+    'streak': streak,
+  };
+}
+
+/// Previous and written streak values for [streakFields] from `_streakUpdate`.
+///
+/// An empty [streakFields] means this completion did not change the streak
+/// (the day was already counted, or the day was not finished).
+Map<String, dynamic> streakLedgerFromWrite({
+  required Map<String, dynamic> memberBefore,
+  required Map<String, dynamic> streakFields,
+}) {
+  if (streakFields.isEmpty) return {'applied': false};
+  return {
+    'applied': true,
+    'prevCurrent': _intField(memberBefore, 'currentStreak'),
+    'prevLongest': _intField(memberBefore, 'longestStreak'),
+    'prevLastActiveMs': epochMillis(memberBefore['lastActiveDate']),
+    'wroteCurrent': _nonNeg(streakFields['currentStreak']),
+    'wroteLongest': _nonNeg(streakFields['longestStreak']),
+    'wroteLastActiveMs': epochMillis(streakFields['lastActiveDate']),
+  };
+}
+
+/// Overlay [patch] onto [existing]. Counter, streak, and day-marker keys in
+/// [patch] replace the previous completion's values so a re-done chore does
+/// not undo both grants.
+Map<String, dynamic> mergeUndoLedger(
+  Object? existing,
+  Map<String, dynamic> patch,
+) {
+  final base = <String, dynamic>{'v': 1, 'reversed': false};
+  if (existing is Map) {
+    for (final entry in existing.entries) {
+      base[entry.key.toString()] = entry.value;
+    }
+  }
+  for (final key in [
+    'v',
+    'reversed',
+    'totalChoresCompleted',
+    'badgeCoins',
+    'streak',
+    'dayMarker',
+    'counters',
+  ]) {
+    if (patch.containsKey(key)) base[key] = patch[key];
+  }
+  return base;
+}
+
+/// Copy [ledger] with `reversed: true`. A missing ledger still records that
+/// the rewards were taken back.
+Map<String, dynamic> markUndoLedgerReversed(Object? ledger) {
+  final next = mergeUndoLedger(ledger, {'reversed': true, 'v': 1});
+  next['reversed'] = true;
+  return next;
+}
+
+bool undoLedgerReversed(Object? ledger) {
+  return ledger is Map && ledger['reversed'] == true;
+}
+
+/// False when undo must not subtract. A second undo is `assigned` (the first
+/// undo already reopened the chore) or the ledger is marked reversed.
+bool shouldSubtractUndoRewards(String status, Object? ledger) {
+  if (status != 'completed') return false;
+  if (undoLedgerReversed(ledger)) return false;
+  return true;
+}
+
+/// Member-field changes for one undo. [apply] is false when this ledger was
+/// already reversed, so calling undo again does not subtract twice.
+class CompletionUndo {
+  const CompletionUndo({
+    required this.apply,
+    this.fields = const {},
+    this.restoreLastActive = false,
+    this.lastActiveMs,
+    this.badgeCoins = 0,
+    this.totalChoresDelta = 0,
+  });
+
+  final bool apply;
+  final Map<String, int> fields;
+  final bool restoreLastActive;
+
+  /// Previous `lastActiveDate` in epoch millis. Null with
+  /// [restoreLastActive] clears the field.
+  final int? lastActiveMs;
+  final int badgeCoins;
+  final int totalChoresDelta;
+
+  static const skipped = CompletionUndo(apply: false);
+}
+
+/// Rewards to take back for a completed assignment.
+///
+/// [xpToRevert] and [choreCoinsToRevert] are the chore grant (see
+/// `coinsToRevertOnUndo`). Badge coins come from [ledger] when it has them.
+/// [ledger] null is a completion from before the ledger existed.
+CompletionUndo memberFieldsForUndo({
+  required Map<String, dynamic> member,
+  required int xpToRevert,
+  required int choreCoinsToRevert,
+  required Object? ledger,
+}) {
+  if (undoLedgerReversed(ledger)) return CompletionUndo.skipped;
+
+  final ledgerMap = ledger is Map
+      ? Map<String, dynamic>.from(
+          ledger.map((k, v) => MapEntry(k.toString(), v)),
+        )
+      : null;
+
+  final totalDelta = ledgerMap == null
+      ? 1
+      : (ledgerMap.containsKey('totalChoresCompleted')
+            ? _nonNeg(ledgerMap['totalChoresCompleted'])
+            : 1);
+  final badgeCoins = ledgerMap == null ? 0 : _nonNeg(ledgerMap['badgeCoins']);
+
+  final fields = <String, int>{
+    'xp': _clamp0(_intField(member, 'xp') - _nonNeg(xpToRevert)),
+    'coins': _clamp0(
+      _intField(member, 'coins') - _nonNeg(choreCoinsToRevert) - badgeCoins,
+    ),
+    'totalChoresCompleted': _clamp0(
+      _intField(member, 'totalChoresCompleted') - totalDelta,
+    ),
+  };
+
+  var restoreLastActive = false;
+  int? lastActiveMs;
+
+  if (ledgerMap != null) {
+    final counters = ledgerMap['counters'];
+    if (counters is Map) {
+      for (final entry in counters.entries) {
+        final key = entry.key.toString();
+        if (!reversibleCounterFields.contains(key)) continue;
+        final delta = _nonNeg(entry.value);
+        if (delta == 0) continue;
+        fields[key] = _clamp0(_intField(member, key) - delta);
+      }
+    }
+
+    final streak = ledgerMap['streak'];
+    final streakApplied = streak is Map && streak['applied'] == true;
+    if (streakApplied) {
+      if (_sameInt(member['currentStreak'], streak['wroteCurrent'])) {
+        fields['currentStreak'] = _nonNeg(streak['prevCurrent']);
+      }
+      if (_sameInt(member['longestStreak'], streak['wroteLongest'])) {
+        fields['longestStreak'] = _nonNeg(streak['prevLongest']);
+      }
+      if (_sameMillis(member['lastActiveDate'], streak['wroteLastActiveMs'])) {
+        restoreLastActive = true;
+        lastActiveMs = epochMillis(streak['prevLastActiveMs']);
+      }
+    } else {
+      final day = ledgerMap['dayMarker'];
+      if (day is Map &&
+          day['applied'] == true &&
+          _sameMillis(member['lastActiveDate'], day['wroteMs'])) {
+        restoreLastActive = true;
+        lastActiveMs = epochMillis(day['prevMs']);
+      }
+    }
+  }
+
+  return CompletionUndo(
+    apply: true,
+    fields: fields,
+    restoreLastActive: restoreLastActive,
+    lastActiveMs: lastActiveMs,
+    badgeCoins: badgeCoins,
+    totalChoresDelta: totalDelta,
+  );
+}
+
+bool _sameInt(Object? memberValue, Object? wrote) {
+  if (wrote is! num) return false;
+  final current = memberValue is num ? memberValue.toInt() : 0;
+  return current == wrote.toInt();
+}
+
+bool _sameMillis(Object? memberValue, Object? wroteMs) {
+  // A missing "wrote" value means this completion did not record the date it
+  // stored. Matching null to null would otherwise write the previous date
+  // back onto a member who has none.
+  if (wroteMs is! num) return false;
+  return epochMillis(memberValue) == epochMillis(wroteMs);
+}

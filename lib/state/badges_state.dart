@@ -262,7 +262,58 @@ extension BadgeStateAuth on AppState {
       patchMap['coins'] = FieldValue.increment(totalBonusCoins);
     }
     patchMap['badges'] = newCurrentBadges;
-    await updateMember(memberId, patchMap);
+
+    // Record exactly what this pass granted so undo can reverse it. Counters
+    // replace any previous completion's deltas; they are not added together.
+    final counters = <String, int>{};
+    final counterField = categoryCounterField(cat);
+    if (counterField != null) counters[counterField] = 1;
+    if (isNewDay) counters['activeDays'] = 1;
+    final ledgerPatch = <String, dynamic>{
+      'v': 1,
+      'reversed': false,
+      'badgeCoins': totalBonusCoins,
+      'counters': counters,
+      'dayMarker': isNewDay
+          ? {
+              'applied': true,
+              'prevMs': lastActive?.millisecondsSinceEpoch,
+              'wroteMs': todayDate.millisecondsSinceEpoch,
+            }
+          : {'applied': false},
+    };
+
+    final famId = _familyId;
+    if (famId == null) {
+      await updateMember(memberId, patchMap);
+      return badgeEvents;
+    }
+
+    final db = FirebaseFirestore.instance;
+    final asnRef = db
+        .collection('families')
+        .doc(famId)
+        .collection('assignments')
+        .doc(completedAssignment.id);
+    final memberRef =
+        db.collection('families').doc(famId).collection('members').doc(memberId);
+
+    var skipped = false;
+    await db.runTransaction((tx) async {
+      final asnSnap = await tx.get(asnRef);
+      final data = asnSnap.data();
+      final status = data == null ? '' : (data['status'] as String? ?? '');
+      // Undo (or a delete) won the race. Do not grant badges afterward.
+      if (status != 'pending' && status != 'completed') {
+        skipped = true;
+        return;
+      }
+      tx.update(memberRef, patchMap);
+      tx.update(asnRef, {
+        'undoLedger': mergeUndoLedger(data?['undoLedger'], ledgerPatch),
+      });
+    });
+    if (skipped) return [];
 
     return badgeEvents;
   }

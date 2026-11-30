@@ -91,3 +91,60 @@ bool customRecurrenceOccursOnDate(Recurrence r, DateTime date) {
   }
   return false;
 }
+
+/// Whether a chore schedule occurs on [date].
+///
+/// Assignment generation and the parent week grid both use this. The week
+/// grid used to omit `alternating_weeks`, so those schedules never appeared
+/// there even though assignments were created for them.
+///
+/// `alternating_weeks` is every other week. [Recurrence.startDate] anchors
+/// the first home week (any day in that week; it is normalised to Monday).
+/// A non-empty [Recurrence.daysOfWeek] limits the home week to those days.
+/// A missing start date does not occur. Weeks before the anchor do not occur.
+bool scheduleOccursOnDate(Recurrence r, DateTime date) {
+  switch (r.type) {
+    case 'daily':
+      return true;
+
+    case 'weekly':
+      final days = r.daysOfWeek ?? const [];
+      return days.contains(date.weekday);
+
+    case 'custom':
+      return customRecurrenceOccursOnDate(r, date);
+
+    case 'once':
+      final start = r.startDate;
+      if (start == null) return false;
+      final startDay = DateTime(start.year, start.month, start.day);
+      final thisDay = DateTime(date.year, date.month, date.day);
+      return startDay == thisDay;
+
+    case 'alternating_weeks':
+      final start = r.startDate;
+      if (start == null) return false;
+      // Normalise both dates to Monday of their respective weeks.
+      final startMonday = start.subtract(Duration(days: start.weekday - 1));
+      final thisMonday = date.subtract(Duration(days: date.weekday - 1));
+      final anchorDay = DateTime(
+        startMonday.year,
+        startMonday.month,
+        startMonday.day,
+      );
+      final thisDay = DateTime(
+        thisMonday.year,
+        thisMonday.month,
+        thisMonday.day,
+      );
+      final weeksDiff = thisDay.difference(anchorDay).inDays ~/ 7;
+      final isHomeWeek = weeksDiff >= 0 && weeksDiff % 2 == 0;
+      if (!isHomeWeek) return false;
+      final days = r.daysOfWeek;
+      if (days != null && days.isNotEmpty) return days.contains(date.weekday);
+      return true;
+
+    default:
+      return false;
+  }
+}

@@ -891,27 +891,7 @@ class _ParentWeeklyOverviewPageState extends State<ParentWeeklyOverviewPage> {
   }
 
   bool _scheduleOccursOnDate(Recurrence r, DateTime date) {
-    switch (r.type) {
-      case 'daily':
-        return true;
-
-      case 'weekly':
-        final days = r.daysOfWeek ?? const [];
-        return days.contains(date.weekday);
-
-      case 'custom':
-        return customRecurrenceOccursOnDate(r, date);
-
-      case 'once':
-        final start = r.startDate;
-        if (start == null) return false;
-        final startDay = DateTime(start.year, start.month, start.day);
-        final thisDay = DateTime(date.year, date.month, date.day);
-        return startDay == thisDay;
-
-      default:
-        return false;
-    }
+    return scheduleOccursOnDate(r, date);
   }
 }
 
