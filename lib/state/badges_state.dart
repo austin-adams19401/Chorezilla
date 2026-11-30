@@ -263,26 +263,6 @@ extension BadgeStateAuth on AppState {
     }
     patchMap['badges'] = newCurrentBadges;
 
-    // Record exactly what this pass granted so undo can reverse it. Counters
-    // replace any previous completion's deltas; they are not added together.
-    final counters = <String, int>{};
-    final counterField = categoryCounterField(cat);
-    if (counterField != null) counters[counterField] = 1;
-    if (isNewDay) counters['activeDays'] = 1;
-    final ledgerPatch = <String, dynamic>{
-      'v': 1,
-      'reversed': false,
-      'badgeCoins': totalBonusCoins,
-      'counters': counters,
-      'dayMarker': isNewDay
-          ? {
-              'applied': true,
-              'prevMs': lastActive?.millisecondsSinceEpoch,
-              'wroteMs': todayDate.millisecondsSinceEpoch,
-            }
-          : {'applied': false},
-    };
-
     final famId = _familyId;
     if (famId == null) {
       await updateMember(memberId, patchMap);
@@ -298,22 +278,103 @@ extension BadgeStateAuth on AppState {
     final memberRef =
         db.collection('families').doc(famId).collection('members').doc(memberId);
 
-    var skipped = false;
+    // Bind this pass to the completion that is on the assignment now. A new
+    // submit writes a new badgeGrantSeq, so this pass will not grant against it.
+    final boundSnap = await asnRef.get();
+    final boundData = boundSnap.data();
+    final boundStatus =
+        boundData == null ? '' : (boundData['status'] as String? ?? '');
+    final boundSeq = (boundData?['badgeGrantSeq'] as num?)?.toInt();
+    if (!badgePassStillOwnsGrant(
+      status: boundStatus,
+      boundSeq: boundSeq,
+      currentSeq: boundSeq,
+    )) {
+      return [];
+    }
+
+    var applied = false;
     await db.runTransaction((tx) async {
+      // Reset on every attempt. A skip that then retries and writes must
+      // still report the grants.
+      applied = false;
       final asnSnap = await tx.get(asnRef);
+      final memSnap = await tx.get(memberRef);
       final data = asnSnap.data();
       final status = data == null ? '' : (data['status'] as String? ?? '');
-      // Undo (or a delete) won the race. Do not grant badges afterward.
-      if (status != 'pending' && status != 'completed') {
-        skipped = true;
+      final currentSeq = (data?['badgeGrantSeq'] as num?)?.toInt();
+      if (!badgePassStillOwnsGrant(
+        status: status,
+        boundSeq: boundSeq,
+        currentSeq: currentSeq,
+      )) {
         return;
       }
-      tx.update(memberRef, patchMap);
+
+      final mem = memSnap.data() ?? <String, dynamic>{};
+      final freshNewDay = isNewActiveDay(
+        today: todayDate,
+        lastActive: mem['lastActiveDate'],
+      );
+      final write = Map<String, dynamic>.from(patchMap);
+      final counters = <String, int>{};
+      final counterField = categoryCounterField(cat);
+      const categoryFields = [
+        'roomChoresCompleted',
+        'laundryChoresCompleted',
+        'dishChoresCompleted',
+        'trashChoresCompleted',
+        'petChoresCompleted',
+      ];
+      for (final key in categoryFields) {
+        if (key == counterField) {
+          final current = (mem[key] as num?)?.toInt() ?? 0;
+          write[key] = current + 1;
+          counters[key] = 1;
+        } else {
+          // Do not overwrite a counter this completion did not change.
+          write.remove(key);
+        }
+      }
+      if (freshNewDay) {
+        final currentDays = (mem['activeDays'] as num?)?.toInt() ?? 0;
+        write['activeDays'] = currentDays + 1;
+        write['lastActiveDate'] = Timestamp.fromDate(todayDate);
+        counters['activeDays'] = 1;
+        if (allRequiredDone) {
+          final currentAllTask =
+              (mem['allTaskDaysCompleted'] as num?)?.toInt() ?? 0;
+          write['allTaskDaysCompleted'] = currentAllTask + 1;
+        } else {
+          write.remove('allTaskDaysCompleted');
+        }
+      } else {
+        write.remove('activeDays');
+        write.remove('lastActiveDate');
+        write.remove('allTaskDaysCompleted');
+      }
+
+      final ledgerPatch = <String, dynamic>{
+        'v': 1,
+        'reversed': false,
+        'badgeCoins': totalBonusCoins,
+        'counters': counters,
+        'dayMarker': freshNewDay
+            ? {
+                'applied': true,
+                'prevMs': epochMillis(mem['lastActiveDate']),
+                'wroteMs': todayDate.millisecondsSinceEpoch,
+              }
+            : {'applied': false},
+      };
+
+      tx.update(memberRef, write);
       tx.update(asnRef, {
         'undoLedger': mergeUndoLedger(data?['undoLedger'], ledgerPatch),
       });
+      applied = true;
     });
-    if (skipped) return [];
+    if (!applied) return [];
 
     return badgeEvents;
   }

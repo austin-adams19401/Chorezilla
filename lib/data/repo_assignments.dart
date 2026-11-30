@@ -313,12 +313,15 @@ Future<void> completeAssignment(
 
       if (requiresApproval) {
         // No XP/coins yet — parent approval will handle rewards.
+        // A new seq so an in-flight badge pass cannot attach to a later submit.
         updates['status'] = 'pending';
+        updates['badgeGrantSeq'] = DateTime.now().microsecondsSinceEpoch;
         tx.update(assignRef, updates);
         return;
       }
 
       updates['status'] = 'completed';
+      updates['badgeGrantSeq'] = DateTime.now().microsecondsSinceEpoch;
 
       final memData =
           memSnap.exists

@@ -53,10 +53,16 @@ String? categoryCounterField(ChoreCategory category) {
 /// are left alone.
 ///
 /// Same-day limit: `activeDays` and `lastActiveDate` are recorded on the
-/// first completion that counted that day. Undoing that chore removes the
-/// day even if another chore was also completed that day, because the later
-/// chore stored a zero delta. Category counters, `totalChoresCompleted`, and
-/// badge coins are one grant per completion and reverse exactly.
+/// first completion that counted that day. The badge pass reads the member
+/// inside its transaction, so a stale cache does not record a second day.
+/// Undoing the chore that counted the day still removes it even if another
+/// chore was also completed that day, because the later chore stored a zero
+/// delta. Category counters, `totalChoresCompleted`, and badge coins are one
+/// grant per completion and reverse exactly.
+///
+/// Each submit writes `badgeGrantSeq`. The badge pass keeps that value and
+/// writes only while it still matches, so a pass still running after undo
+/// and a new completion does not add its coins to the later grant.
 ///
 /// Assignments completed before the ledger existed have no record of the
 /// category, `activeDays`, streak, or badge-coin grant. Undo still reverses
@@ -174,6 +180,39 @@ bool shouldSubtractUndoRewards(String status, Object? ledger) {
   if (status != 'completed') return false;
   if (undoLedgerReversed(ledger)) return false;
   return true;
+}
+
+/// Whether this badge pass is still the completion it started on.
+///
+/// Each submit writes a new `badgeGrantSeq`. After an undo, a new completion
+/// of the same assignment gets a new seq. An in-flight pass must not merge
+/// its old patch, or add its badge coins again, onto that later completion.
+/// A missing seq does not match, including null with null.
+bool badgePassStillOwnsGrant({
+  required String status,
+  required int? boundSeq,
+  required int? currentSeq,
+}) {
+  if (status != 'pending' && status != 'completed') return false;
+  if (boundSeq == null || currentSeq == null) return false;
+  return boundSeq == currentSeq;
+}
+
+/// True when [lastActive] is not already on [today]'s calendar day.
+///
+/// The badge pass decides the `activeDays` delta from the member document
+/// inside its transaction. A stale in-memory `lastActiveDate` must not make
+/// a later chore the same day look like a new day.
+bool isNewActiveDay({
+  required DateTime today,
+  required Object? lastActive,
+}) {
+  final ms = epochMillis(lastActive);
+  if (ms == null) return true;
+  final last = DateTime.fromMillisecondsSinceEpoch(ms);
+  final lastDay = DateTime(last.year, last.month, last.day);
+  final todayDay = DateTime(today.year, today.month, today.day);
+  return lastDay != todayDay;
 }
 
 /// Member-field changes for one undo. [apply] is false when this ledger was

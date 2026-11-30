@@ -272,6 +272,49 @@ void main() {
     expect(fresh['totalChoresCompleted'], 1);
   });
 
+  test('a badge pass does not attach to a later completion of the same chore', () {
+    expect(
+      badgePassStillOwnsGrant(status: 'completed', boundSeq: 10, currentSeq: 10),
+      isTrue,
+    );
+    expect(
+      badgePassStillOwnsGrant(status: 'pending', boundSeq: 10, currentSeq: 10),
+      isTrue,
+    );
+    expect(
+      badgePassStillOwnsGrant(status: 'completed', boundSeq: 10, currentSeq: 11),
+      isFalse,
+    );
+    expect(
+      badgePassStillOwnsGrant(status: 'assigned', boundSeq: 10, currentSeq: 10),
+      isFalse,
+    );
+    expect(
+      badgePassStillOwnsGrant(status: 'completed', boundSeq: null, currentSeq: null),
+      isFalse,
+    );
+  });
+
+  test('a later chore the same day does not count as a new active day', () {
+    final today = DateTime(2026, 1, 5, 18);
+    expect(isNewActiveDay(today: today, lastActive: null), isTrue);
+    expect(
+      isNewActiveDay(today: today, lastActive: DateTime(2026, 1, 4)),
+      isTrue,
+    );
+    expect(
+      isNewActiveDay(today: today, lastActive: DateTime(2026, 1, 5)),
+      isFalse,
+    );
+    expect(
+      isNewActiveDay(
+        today: today,
+        lastActive: DateTime(2026, 1, 5).millisecondsSinceEpoch,
+      ),
+      isFalse,
+    );
+  });
+
   test('category counters match the badge pass field names', () {
     expect(categoryCounterField(ChoreCategory.cleaning), 'roomChoresCompleted');
     expect(
