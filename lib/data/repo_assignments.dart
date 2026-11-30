@@ -432,18 +432,27 @@ Future<void> undoAssignmentCompletion(
         return;
       }
 
-      // 2) READ: family (only if we need coinPerPoint)
-      int xpToRevert = asn.xp;
-      int coinsToRevert;
-
-      if (asn.requiresApproval) {
+      // 2) READ: family only for old approved docs that have no coinAward.
+      // Reverse the amount stored on the assignment. Falling back to the
+      // current rate * xp would take a different number of coins than the
+      // kid was given whenever coin-per-point changed after the assignment
+      // was created.
+      final raw = asnSnap.data() as Map<String, dynamic>? ?? {};
+      final int xpToRevert = asn.xp;
+      double coinPerPoint = 0;
+      final storedCoinAward = raw['coinAward'];
+      if (storedCoinAward is! num && asn.requiresApproval) {
         final famSnap = await tx.get(famRef);
         if (!famSnap.exists) throw Exception('Family not found');
         final family = Family.fromDoc(famSnap);
-        coinsToRevert = (asn.xp * family.settings.coinPerPoint).round();
-      } else {
-        coinsToRevert = asn.coinAward;
+        coinPerPoint = family.settings.coinPerPoint;
       }
+      final int coinsToRevert = coinsToRevertOnUndo(
+        storedCoinAward: storedCoinAward,
+        requiresApproval: asn.requiresApproval,
+        xp: xpToRevert,
+        coinPerPoint: coinPerPoint,
+      );
 
       // 3) READ: member (before any writes)
       final memberRef = membersColl(firebaseDB, familyId).doc(asn.memberId);

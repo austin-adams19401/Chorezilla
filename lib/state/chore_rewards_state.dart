@@ -675,11 +675,13 @@ extension AppStateWrites on AppState {
         return true;
 
       case 'weekly':
-      case 'custom':
         final days = r.daysOfWeek;
         if (days == null || days.isEmpty) return false;
         // DateTime.weekday: 1=Mon .. 7=Sun (Mon=1)
         return days.contains(date.weekday);
+
+      case 'custom':
+        return customRecurrenceOccursOnDate(r, date);
 
       case 'alternating_weeks':
         return _scheduleOccursOnDate(r, date);
@@ -1115,12 +1117,7 @@ extension AppStateWrites on AppState {
         return days.contains(date.weekday);
 
       case 'custom':
-        final start = r.startDate ?? date;
-        final n = r.intervalDays ?? 1;
-        final startDay = DateTime(start.year, start.month, start.day);
-        final thisDay = DateTime(date.year, date.month, date.day);
-        final diff = thisDay.difference(startDay).inDays;
-        return diff >= 0 && diff % n == 0;
+        return customRecurrenceOccursOnDate(r, date);
 
       case 'once':
         final start = r.startDate;

@@ -61,3 +61,33 @@ class Recurrence {
     );
   }
 }
+
+/// Whether a `custom` recurrence occurs on [date].
+///
+/// The schedule create/edit UI ("Every X days") stores [Recurrence.intervalDays]
+/// and [Recurrence.startDate]. That is the meaning both occurrence checks use.
+///
+/// Chores saved by the older chore editor stored `custom` as a weekday set
+/// ([Recurrence.daysOfWeek]) and no interval. Those still occur on the saved
+/// weekdays so existing chore documents keep their schedule.
+///
+/// A positive interval with no start date keeps the previous schedule-helper
+/// behavior (`startDate ?? date`), so the day being tested is its own anchor
+/// and the rule matches that day. A custom rule with neither a usable interval
+/// nor any weekdays does not occur.
+bool customRecurrenceOccursOnDate(Recurrence r, DateTime date) {
+  final n = r.intervalDays;
+  if (n != null && n > 0) {
+    final start = r.startDate ?? date;
+    final startDay = DateTime(start.year, start.month, start.day);
+    final thisDay = DateTime(date.year, date.month, date.day);
+    final diff = thisDay.difference(startDay).inDays;
+    return diff >= 0 && diff % n == 0;
+  }
+
+  final days = r.daysOfWeek;
+  if (days != null && days.isNotEmpty) {
+    return days.contains(date.weekday);
+  }
+  return false;
+}
