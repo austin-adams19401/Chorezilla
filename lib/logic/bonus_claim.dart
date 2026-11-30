@@ -40,8 +40,10 @@ class BonusClaimDecision {
     String? claimMemberName,
     List<BonusAssignmentClaim> assignments = const [],
   }) {
-    if (claimExists) {
-      final owner = _clean(claimMemberId);
+    final owner = _clean(claimMemberId);
+    // A rejected assignment releases the job. The claim doc can still be
+    // sitting there until the next claim overwrites it.
+    if (claimExists && _claimStillHeld(owner, assignments)) {
       if (owner != null && owner == memberId) {
         return const BonusClaimDecision._(
           outcome: BonusClaimOutcome.alreadyMine,
@@ -65,12 +67,23 @@ class BonusClaimDecision {
       );
     }
 
-    final mine = assignments.any((a) => a.memberId == memberId);
-    if (mine) {
+    final mineActive = assignments.any(
+      (a) => a.memberId == memberId && a.blocksOthers,
+    );
+    if (mineActive) {
       return const BonusClaimDecision._(outcome: BonusClaimOutcome.alreadyMine);
     }
     return const BonusClaimDecision._(outcome: BonusClaimOutcome.grantNew);
   }
+}
+
+/// True when [owner] still has the job. No assignment row means the claim
+/// stands. A row counts only while it is not rejected.
+bool _claimStillHeld(String? owner, List<BonusAssignmentClaim> assignments) {
+  if (owner == null) return true;
+  final rows = assignments.where((a) => a.memberId == owner).toList();
+  if (rows.isEmpty) return true;
+  return rows.any((a) => a.blocksOthers);
 }
 
 String bonusClaimTakenMessage(String? memberName) {

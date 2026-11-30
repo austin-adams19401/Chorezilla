@@ -86,6 +86,42 @@ void main() {
     expect(decision.outcome, BonusClaimOutcome.grantNew);
   });
 
+  test('a rejected claim holder does not block the next kid', () {
+    final decision = BonusClaimDecision.evaluate(
+      memberId: 'kid-b',
+      claimExists: true,
+      claimMemberId: 'kid-a',
+      claimMemberName: 'Alex',
+      assignments: [_row('kid-a', 'rejected', name: 'Alex')],
+    );
+    expect(decision.outcome, BonusClaimOutcome.grantNew);
+  });
+
+  test('the same kid can reclaim after their bonus was rejected', () {
+    final decision = BonusClaimDecision.evaluate(
+      memberId: 'kid-a',
+      claimExists: true,
+      claimMemberId: 'kid-a',
+      claimMemberName: 'Alex',
+      assignments: [_row('kid-a', 'rejected', name: 'Alex')],
+    );
+    expect(decision.outcome, BonusClaimOutcome.grantNew);
+  });
+
+  test('an active claim is kept when the holder also has a rejected row', () {
+    final decision = BonusClaimDecision.evaluate(
+      memberId: 'kid-b',
+      claimExists: true,
+      claimMemberId: 'kid-a',
+      claimMemberName: 'Alex',
+      assignments: [
+        _row('kid-a', 'rejected', name: 'Alex'),
+        _row('kid-a', 'pending', name: 'Alex'),
+      ],
+    );
+    expect(decision.denied, isTrue);
+  });
+
   test('this kid\'s existing assignment is not created again', () {
     final decision = BonusClaimDecision.evaluate(
       memberId: 'kid-a',

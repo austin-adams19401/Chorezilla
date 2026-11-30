@@ -199,7 +199,6 @@ Future<List<String>> assignChoreToMembers(
       final claimData = claimSnap.data() as Map<String, dynamic>?;
 
       final existing = <BonusAssignmentClaim>[];
-      var ownAssignmentExists = false;
       for (final id in memberIds) {
         final ref = assignmentsRef.doc(
           bonusAssignmentDocId(
@@ -209,11 +208,6 @@ Future<List<String>> assignChoreToMembers(
           ),
         );
         final snap = await tx.get(ref);
-        if (id == member.id && snap.exists) {
-          // Never rewrite this doc. A second tap must not reset a completed
-          // assignment back to "assigned" and pay the kid again.
-          ownAssignmentExists = true;
-        }
         if (!snap.exists) continue;
         final data = snap.data() as Map<String, dynamic>? ?? {};
         final storedMemberId = (data['memberId'] as String?)?.trim();
@@ -239,8 +233,10 @@ Future<List<String>> assignChoreToMembers(
         return _BonusClaimWrite(decision, false);
       }
 
-      final created = !ownAssignmentExists;
-      if (!claimSnap.exists) {
+      // grantNew also reopens a rejected assignment and replaces a stale
+      // claim. alreadyMine must not touch an active assignment.
+      final freshClaim = decision.outcome == BonusClaimOutcome.grantNew;
+      if (freshClaim || !claimSnap.exists) {
         tx.set(claimRef, {
           'type': 'bonus_claim',
           'familyId': familyId,
@@ -252,7 +248,7 @@ Future<List<String>> assignChoreToMembers(
           'createdAt': FieldValue.serverTimestamp(),
         });
       }
-      if (created) {
+      if (freshClaim) {
         tx.set(assignmentRef, {
           'familyId': familyId,
           'memberId': member.id,
@@ -272,7 +268,7 @@ Future<List<String>> assignChoreToMembers(
           'bonus': true,
         });
       }
-      return _BonusClaimWrite(decision, created);
+      return _BonusClaimWrite(decision, freshClaim);
     });
 
     if (written.decision.denied) {
@@ -575,7 +571,35 @@ Future<void> undoAssignmentCompletion(
       if (asn.status != AssignmentStatus.pending) {
         throw Exception('Only pending assignments can be rejected');
       }
+
+      // Parents may delete events. Releasing the claim here lets another kid
+      // pick the bonus up again. A claim for a different assignment is left
+      // alone so a retry cannot clear a newer winner.
+      DocumentReference? claimToRelease;
+      if (asn.bonus) {
+        final data = asnSnap.data() as Map<String, dynamic>? ?? {};
+        final storedDay = data['dayKey'] as String?;
+        final dayKey = (storedDay != null && storedDay.isNotEmpty)
+            ? storedDay
+            : (asn.due != null ? _dayKeyFor(asn.due!) : null);
+        if (dayKey != null) {
+          final ref = eventsColl(firebaseDB, familyId).doc(
+            bonusClaimDocId(choreId: asn.choreId, dayKey: dayKey),
+          );
+          final claimSnap = await tx.get(ref);
+          if (claimSnap.exists) {
+            final claim = claimSnap.data() as Map<String, dynamic>? ?? {};
+            final claimAssignmentId = claim['assignmentId'] as String?;
+            final claimMemberId = (claim['memberId'] as String?)?.trim();
+            final holdsThis = claimAssignmentId == assignmentId ||
+                (claimMemberId != null && claimMemberId == asn.memberId);
+            if (holdsThis) claimToRelease = ref;
+          }
+        }
+      }
+
       tx.update(asnRef, {'status': 'rejected'});
+      if (claimToRelease != null) tx.delete(claimToRelease);
       final evRef = eventsColl(firebaseDB, familyId).doc();
       tx.set(evRef, {
         'type': 'assignment_rejected',

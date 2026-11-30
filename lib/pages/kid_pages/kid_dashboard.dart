@@ -321,8 +321,9 @@ class _KidDashboardPageState extends State<KidDashboardPage>
     (c) => c.active && (c.bonusOnly == true),
   );
 
-  // Chores this kid already has today (any status)
+  // Chores this kid already has today. A rejected bonus can be claimed again.
   final takenChoreIds = allForKid
+    .where((a) => !(a.bonus && a.status == AssignmentStatus.rejected))
     .map((a) => a.choreId)
     .where((id) => id.isNotEmpty)
     .toSet();
