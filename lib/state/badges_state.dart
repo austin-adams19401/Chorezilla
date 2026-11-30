@@ -312,9 +312,15 @@ extension BadgeStateAuth on AppState {
       }
 
       final mem = memSnap.data() ?? <String, dynamic>{};
-      final freshNewDay = isNewActiveDay(
+      final streakLedger = data?['undoLedger'] is Map
+          ? (data?['undoLedger'] as Map)['streak']
+          : null;
+      // The streak update may already have written lastActiveDate for the
+      // chore that finishes the day. That still counts as this completion's day.
+      final freshNewDay = completionCountsActiveDay(
         today: todayDate,
-        lastActive: mem['lastActiveDate'],
+        memberLastActive: mem['lastActiveDate'],
+        streakLedger: streakLedger,
       );
       final write = Map<String, dynamic>.from(patchMap);
       final counters = <String, int>{};
@@ -362,7 +368,11 @@ extension BadgeStateAuth on AppState {
         'dayMarker': freshNewDay
             ? {
                 'applied': true,
-                'prevMs': epochMillis(mem['lastActiveDate']),
+                'prevMs': activeDayPreviousMs(
+                  today: todayDate,
+                  memberLastActive: mem['lastActiveDate'],
+                  streakLedger: streakLedger,
+                ),
                 'wroteMs': todayDate.millisecondsSinceEpoch,
               }
             : {'applied': false},

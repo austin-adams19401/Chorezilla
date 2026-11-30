@@ -199,10 +199,6 @@ bool badgePassStillOwnsGrant({
 }
 
 /// True when [lastActive] is not already on [today]'s calendar day.
-///
-/// The badge pass decides the `activeDays` delta from the member document
-/// inside its transaction. A stale in-memory `lastActiveDate` must not make
-/// a later chore the same day look like a new day.
 bool isNewActiveDay({
   required DateTime today,
   required Object? lastActive,
@@ -213,6 +209,51 @@ bool isNewActiveDay({
   final lastDay = DateTime(last.year, last.month, last.day);
   final todayDay = DateTime(today.year, today.month, today.day);
   return lastDay != todayDay;
+}
+
+/// Whether this completion should add one `activeDays`.
+///
+/// A member `lastActiveDate` of today usually means an earlier chore already
+/// counted the day. The exception is the chore that finishes the day: its
+/// streak update writes `lastActiveDate` before the badge pass runs. That
+/// write is recorded on [streakLedger] (`applied`, previous, and written).
+/// When the previous date was not today, this completion is the one that
+/// counted the day, including a day with only one required chore.
+bool completionCountsActiveDay({
+  required DateTime today,
+  required Object? memberLastActive,
+  required Object? streakLedger,
+}) {
+  if (isNewActiveDay(today: today, lastActive: memberLastActive)) return true;
+  if (streakLedger is! Map || streakLedger['applied'] != true) return false;
+  final wrote = streakLedger['wroteLastActiveMs'];
+  if (epochMillis(wrote) == null) return false;
+  if (isNewActiveDay(today: today, lastActive: wrote)) return false;
+  return isNewActiveDay(
+    today: today,
+    lastActive: streakLedger['prevLastActiveMs'],
+  );
+}
+
+/// Previous `lastActiveDate` to store when this completion counts the day.
+///
+/// If the streak update already moved the member to today, the previous date
+/// is the one in [streakLedger], not the member's current value.
+int? activeDayPreviousMs({
+  required DateTime today,
+  required Object? memberLastActive,
+  required Object? streakLedger,
+}) {
+  if (streakLedger is Map &&
+      streakLedger['applied'] == true &&
+      epochMillis(streakLedger['wroteLastActiveMs']) != null &&
+      !isNewActiveDay(
+        today: today,
+        lastActive: streakLedger['wroteLastActiveMs'],
+      )) {
+    return epochMillis(streakLedger['prevLastActiveMs']);
+  }
+  return epochMillis(memberLastActive);
 }
 
 /// Member-field changes for one undo. [apply] is false when this ledger was

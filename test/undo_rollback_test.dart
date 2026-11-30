@@ -295,6 +295,66 @@ void main() {
     );
   });
 
+  test('finishing the day still counts activeDays after the streak write', () {
+    final today = DateTime(2026, 1, 5, 18);
+    final yesterday = DateTime(2026, 1, 4);
+    final streak = {
+      'applied': true,
+      'prevLastActiveMs': yesterday.millisecondsSinceEpoch,
+      'wroteLastActiveMs': DateTime(2026, 1, 5).millisecondsSinceEpoch,
+    };
+
+    expect(
+      completionCountsActiveDay(
+        today: today,
+        memberLastActive: DateTime(2026, 1, 5),
+        streakLedger: streak,
+      ),
+      isTrue,
+    );
+    expect(
+      activeDayPreviousMs(
+        today: today,
+        memberLastActive: DateTime(2026, 1, 5),
+        streakLedger: streak,
+      ),
+      yesterday.millisecondsSinceEpoch,
+    );
+
+    expect(
+      completionCountsActiveDay(
+        today: today,
+        memberLastActive: null,
+        streakLedger: {
+          'applied': true,
+          'prevLastActiveMs': null,
+          'wroteLastActiveMs': DateTime(2026, 1, 5).millisecondsSinceEpoch,
+        },
+      ),
+      isTrue,
+    );
+  });
+
+  test('a later chore the same day does not count another active day', () {
+    final today = DateTime(2026, 1, 5, 18);
+    expect(
+      completionCountsActiveDay(
+        today: today,
+        memberLastActive: DateTime(2026, 1, 5),
+        streakLedger: {'applied': false},
+      ),
+      isFalse,
+    );
+    expect(
+      completionCountsActiveDay(
+        today: today,
+        memberLastActive: DateTime(2026, 1, 4),
+        streakLedger: {'applied': false},
+      ),
+      isTrue,
+    );
+  });
+
   test('a later chore the same day does not count as a new active day', () {
     final today = DateTime(2026, 1, 5, 18);
     expect(isNewActiveDay(today: today, lastActive: null), isTrue);
