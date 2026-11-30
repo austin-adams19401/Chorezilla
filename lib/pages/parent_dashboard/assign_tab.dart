@@ -10,6 +10,7 @@ import 'package:chorezilla/models/chore.dart';
 import 'package:chorezilla/models/assignment.dart';
 import 'package:chorezilla/pages/parent_dashboard/chore_editor_sheet.dart';
 import 'package:chorezilla/pages/parent_dashboard/chore_schedule_page.dart';
+import 'package:chorezilla/pages/parent_dashboard/starter_pack_page.dart';
 
 class AssignTab extends StatefulWidget {
   const AssignTab({super.key, this.onNewChore});
@@ -152,6 +153,57 @@ class _AssignTabState extends State<AssignTab> {
 
             const SliverToBoxAdapter(child: SizedBox(height: 8)),
 
+            SliverToBoxAdapter(
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(12, 0, 12, 0),
+                child: Material(
+                  color: cs.surface,
+                  borderRadius: BorderRadius.circular(16),
+                  child: InkWell(
+                    borderRadius: BorderRadius.circular(16),
+                    onTap: () => openStarterPackPicker(context),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 14,
+                        vertical: 12,
+                      ),
+                      child: Row(
+                        children: [
+                          const Text('🦖', style: TextStyle(fontSize: 28)),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  'Starter packs by age',
+                                  style: theme.textTheme.titleSmall?.copyWith(
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
+                                Text(
+                                  'Chores picked for each kid, ready to assign.',
+                                  style: theme.textTheme.bodySmall?.copyWith(
+                                    color: cs.onSurfaceVariant,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          Icon(
+                            Icons.chevron_right_rounded,
+                            color: cs.onSurfaceVariant,
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+
+            const SliverToBoxAdapter(child: SizedBox(height: 8)),
+
             // ── Difficulty filter chips ──────────────────────────────────────
             SliverToBoxAdapter(
               child: SizedBox(
@@ -265,7 +317,7 @@ class _AssignTabState extends State<AssignTab> {
                     ),
                     const SizedBox(height: 8),
                     Text(
-                      'Tap "New chore" to start your list.',
+                      'Try a starter pack above, or tap "New chore" to make your own.',
                       textAlign: TextAlign.center,
                       style: theme.textTheme.bodyMedium?.copyWith(
                         color: Colors.white70,

@@ -9,6 +9,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 
+import 'package:chorezilla/pages/parent_dashboard/starter_pack_page.dart';
 import 'package:chorezilla/state/app_state.dart';
 import 'package:chorezilla/models/common.dart';
 import 'package:chorezilla/models/member.dart';
@@ -86,23 +87,33 @@ class _AddKidsPageState extends State<AddKidsPage> {
 
     try {
       if (_editingMemberId == null) {
+        final kidName = _name.text.trim();
+        final birthMonth = _birthMonth;
         final newId = await _repo.addChild(
           familyId,
-          displayName: _name.text.trim(),
+          displayName: kidName,
           avatarKey: (_avatarKey?.trim().isEmpty ?? true) ? null : _avatarKey,
           pinHash: null,
         );
-        final bm = _birthMonth;
         final patch = <String, dynamic>{
-          if (bm != null) 'birthMonth': Timestamp.fromDate(bm),
+          if (birthMonth != null) 'birthMonth': Timestamp.fromDate(birthMonth),
           'allowBonusChores': _allowBonusChores,
         };
         if (patch.isNotEmpty) await _repo.updateMember(familyId, newId, patch);
         _clearFormAndRefocus();
-        if (mounted) {
-          ScaffoldMessenger.of(context)
-              .showSnackBar(const SnackBar(content: Text('Kid added')));
-        }
+        if (!mounted) return;
+        final pack = await openStarterPack(
+          context: context,
+          memberId: newId,
+          memberName: kidName,
+          birthMonth: birthMonth,
+        );
+        if (!mounted) return;
+        showStarterPackResultSnackBar(
+          context,
+          result: pack,
+          addedKidName: kidName,
+        );
       } else {
         final memberId = _editingMemberId!;
         final patch = <String, dynamic>{
@@ -454,6 +465,16 @@ class _AddKidsPageState extends State<AddKidsPage> {
                         onEdit: () => _startEdit(m),
                         onRemove: () => _removeKidFromFamily(m),
                         onPin: () => _showPinDialog(m),
+                        onStarter: () async {
+                          final pack = await openStarterPack(
+                            context: context,
+                            memberId: m.id,
+                            memberName: m.displayName,
+                            birthMonth: m.birthMonth,
+                          );
+                          if (!context.mounted) return;
+                          showStarterPackResultSnackBar(context, result: pack);
+                        },
                       ),
                     )),
 
@@ -831,6 +852,7 @@ class _KidCard extends StatelessWidget {
     required this.onEdit,
     required this.onRemove,
     required this.onPin,
+    required this.onStarter,
   });
 
   final Member member;
@@ -839,6 +861,7 @@ class _KidCard extends StatelessWidget {
   final VoidCallback onEdit;
   final VoidCallback onRemove;
   final VoidCallback onPin;
+  final VoidCallback onStarter;
 
   @override
   Widget build(BuildContext context) {
@@ -1021,6 +1044,17 @@ class _KidCard extends StatelessWidget {
             ),
 
             const SizedBox(height: 10),
+
+            Align(
+              alignment: Alignment.centerLeft,
+              child: TextButton.icon(
+                onPressed: busy ? null : onStarter,
+                icon: const Icon(Icons.auto_awesome_rounded, size: 18),
+                label: const Text('Starter chores'),
+              ),
+            ),
+
+            const SizedBox(height: 4),
 
             // Stats row: coins, streak, bonus chores
             Wrap(
