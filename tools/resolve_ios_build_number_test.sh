@@ -220,11 +220,12 @@ if data is not None:
         raise SystemExit("parsed pull-request workflow publishes")
     if pr["triggering"]["events"] != ["pull_request"]:
         raise SystemExit(f"unexpected PR events: {pr['triggering']['events']}")
-    if "pull_request" in release["triggering"]["events"]:
-        raise SystemExit("release workflow runs on pull requests")
-    for event in ("push", "tag"):
-        if event not in release["triggering"]["events"]:
-            raise SystemExit(f"release workflow missing {event}")
+    if release["triggering"]["events"] != ["push"]:
+        raise SystemExit(f"release workflow must be push-only: {release['triggering']['events']}")
+    if "tag" in release["triggering"]["events"] or "tag_patterns" in release["triggering"]:
+        raise SystemExit("a tag must not start a second publish")
+    if release["triggering"].get("cancel_previous_builds") is not True:
+        raise SystemExit("a newer main push must cancel the previous release build")
     patterns = release["triggering"]["branch_patterns"]
     if patterns != [{"pattern": "main", "include": True, "source": True}]:
         raise SystemExit(f"release branches are not main-only: {patterns}")
