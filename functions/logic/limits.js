@@ -113,6 +113,74 @@ function isKidRole(role) {
 }
 
 /**
+ * A kid counts toward the free cap when role is child/kid and active is not
+ * explicitly false. Missing `active` is active, matching the app.
+ * @param {object|null|undefined} data
+ * @return {boolean}
+ */
+function isActiveKid(data) {
+  if (!data || typeof data !== "object") return false;
+  if (!isKidRole(data.role)) return false;
+  return data.active !== false;
+}
+
+/**
+ * True only when this write is what made the member an active kid.
+ * Already-active updates (XP, coins) and the revert to active:false are false,
+ * so the revert write does not run the guard again.
+ * @param {object|null|undefined} before null on create
+ * @param {object|null|undefined} after null on delete
+ * @return {boolean}
+ */
+function newlyActiveKid(before, after) {
+  if (!isActiveKid(after)) return false;
+  return !isActiveKid(before);
+}
+
+/**
+ * XP on a member doc. Missing or non-numeric counts as none.
+ * @param {object|null|undefined} data
+ * @return {number}
+ */
+function memberXp(data) {
+  const xp = Number(data && data.xp);
+  if (!Number.isFinite(xp) || xp <= 0) return 0;
+  return xp;
+}
+
+/**
+ * What the kid-limit guard should do for one member write.
+ *
+ * Call only after a transactional recount. [activeKidCount] includes this
+ * member when they are currently an active kid. Two activations that both
+ * see a count over the cap each return an action; after the first commit the
+ * recount sees the lower count and the second returns "noop" when a free
+ * slot is left.
+ *
+ * Brand-new over-limit kids with no XP are deleted. A brand-new doc that
+ * already has XP, and every existing doc, is set back to active:false so a
+ * profile is not deleted. "noop" covers premium families, writes that do not
+ * newly activate a kid, and families still within [freeKids].
+ *
+ * @param {object|null|undefined} before
+ * @param {object|null|undefined} after
+ * @param {number} activeKidCount
+ * @param {boolean} premium
+ * @param {number=} freeKids
+ * @return {"noop"|"delete"|"deactivate"}
+ */
+function kidLimitAction(before, after, activeKidCount, premium, freeKids) {
+  const cap = freeKids == null ? FREE_KIDS : freeKids;
+  if (!newlyActiveKid(before, after)) return "noop";
+  if (premium) return "noop";
+  const count = Number(activeKidCount);
+  if (!Number.isFinite(count) || count <= cap) return "noop";
+  const brandNew = before == null;
+  if (brandNew && memberXp(after) <= 0) return "delete";
+  return "deactivate";
+}
+
+/**
  * @param {string|null|undefined} existingUid
  * @param {string} callerUid
  * @return {"taken"|"claim"|"same"}
@@ -142,6 +210,9 @@ module.exports = {
   DEFAULT_REWARD_TITLES,
   countsAsCustom,
   isKidRole,
+  isActiveKid,
+  newlyActiveKid,
+  kidLimitAction,
   joinCodeKind,
   previewKids,
   kidProfileClaim,

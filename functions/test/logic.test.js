@@ -273,6 +273,101 @@ test("a claimed kid profile cannot be attached by another login", () => {
   assert.equal(limits.kidProfileClaim("other-login", "kid-login"), "taken");
 });
 
+test("a write is a new active kid only when it newly activates one", () => {
+  const kid = {role: "child", active: true};
+  assert.equal(limits.newlyActiveKid(null, kid), true);
+  assert.equal(
+      limits.newlyActiveKid({role: "child", active: false}, kid),
+      true,
+  );
+  assert.equal(
+      limits.newlyActiveKid({role: "parent", active: true}, kid),
+      true,
+  );
+  assert.equal(limits.newlyActiveKid(kid, kid), false);
+  assert.equal(
+      limits.newlyActiveKid({role: "kid"}, {role: "kid", xp: 10}),
+      false,
+  );
+  assert.equal(
+      limits.newlyActiveKid(kid, {role: "child", active: false}),
+      false,
+  );
+  assert.equal(
+      limits.newlyActiveKid(null, {role: "child", active: false}),
+      false,
+  );
+  assert.equal(limits.newlyActiveKid(null, null), false);
+  assert.equal(limits.newlyActiveKid(kid, null), false);
+  assert.equal(limits.isActiveKid({role: "kid"}), true);
+  assert.equal(limits.isActiveKid({role: "parent", active: true}), false);
+});
+
+test("over-limit kids are removed only when brand new and without XP", () => {
+  const active = {role: "child", active: true, xp: 0};
+  assert.equal(limits.kidLimitAction(null, active, 3, false), "delete");
+  assert.equal(
+      limits.kidLimitAction(null, {...active, xp: 4}, 3, false),
+      "deactivate",
+  );
+  assert.equal(
+      limits.kidLimitAction(null, {...active, xp: "9"}, 3, false),
+      "deactivate",
+  );
+
+  const existing = {role: "child", active: false, xp: 0};
+  assert.equal(
+      limits.kidLimitAction(existing, {...existing, active: true}, 3, false),
+      "deactivate",
+  );
+  assert.equal(
+      limits.kidLimitAction(
+          existing,
+          {...existing, active: true, xp: 20},
+          3,
+          false,
+      ),
+      "deactivate",
+  );
+});
+
+test("kid limit ignores premium, in-cap counts, and non-activations", () => {
+  const turnedOn = {role: "kid", active: true};
+  assert.equal(
+      limits.kidLimitAction({role: "kid", active: false}, turnedOn, 9, true),
+      "noop",
+  );
+  assert.equal(limits.kidLimitAction(null, turnedOn, 2, false), "noop");
+  assert.equal(limits.kidLimitAction(null, turnedOn, 1, false), "noop");
+  assert.equal(
+      limits.kidLimitAction(turnedOn, {...turnedOn, xp: 3}, 5, false),
+      "noop",
+  );
+  assert.equal(
+      limits.kidLimitAction(null, {role: "child", active: false}, 5, false),
+      "noop",
+  );
+});
+
+test("reverting to inactive is not a new activation, so it cannot loop", () => {
+  const over = {role: "child", active: true, xp: 4};
+  const reverted = {role: "child", active: false, xp: 4};
+  assert.equal(limits.newlyActiveKid(over, reverted), false);
+  assert.equal(limits.kidLimitAction(over, reverted, 3, false), "noop");
+});
+
+test("serialized recount keeps a free family within the kid cap", () => {
+  const before = {role: "child", active: false, xp: 0};
+  const after = {role: "child", active: true, xp: 0};
+  // Both updates committed; each trigger sees 4 active kids (cap is 2).
+  assert.equal(limits.kidLimitAction(before, after, 4, false), "deactivate");
+  // The first transaction deactivates one. The second recounts.
+  assert.equal(limits.kidLimitAction(before, after, 3, false), "deactivate");
+  // One free slot was open, so the second kid stays.
+  assert.equal(limits.kidLimitAction(null, after, 3, false), "delete");
+  assert.equal(limits.kidLimitAction(null, after, 2, false), "noop");
+});
+
 test("kid role accepts child and kid; custom flag cannot hide a made-up title", () => {
   assert.equal(limits.isKidRole("child"), true);
   assert.equal(limits.isKidRole("kid"), true);

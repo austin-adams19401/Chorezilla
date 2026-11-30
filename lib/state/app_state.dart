@@ -3,6 +3,7 @@ library;
 // lib/state/app_state.dart
 import 'dart:async';
 import 'package:chorezilla/models/award.dart';
+import 'package:chorezilla/models/undo_ledger.dart';
 import 'package:chorezilla/models/chore_member_schedule.dart';
 import 'package:chorezilla/models/common.dart';
 import 'package:chorezilla/models/history.dart';

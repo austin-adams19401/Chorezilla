@@ -872,24 +872,81 @@ function register(exportsObj, {functions, admin, db}) {
     return docs.filter((d) => limits.countsAsCustom(d.data() || {}, defaults)).length;
   }
 
+  /**
+   * Recount active kids inside a transaction and delete or deactivate this
+   * member when a non-premium family is over the free cap.
+   *
+   * Returns immediately unless the triggering write newly makes someone an
+   * active kid, so XP updates and the revert itself (active:false, or a
+   * delete, which is not an update) cannot loop.
+   *
+   * The transaction re-reads the family, this member, and the kid query.
+   * Concurrent activations conflict on that query and retry, so two kids
+   * flipped active together cannot both stay when the cap is already full.
+   *
+   * @param {FirebaseFirestore.DocumentReference} memberRef
+   * @param {string} familyId
+   * @param {object|null} before null when the document was just created
+   * @param {object} after
+   * @return {Promise<null>}
+   */
+  async function revertOverLimitKid(memberRef, familyId, before, after) {
+    if (!limits.newlyActiveKid(before, after)) return null;
+    const famRef = db.collection("families").doc(familyId);
+    await db.runTransaction(async (tx) => {
+      const famSnap = await tx.get(famRef);
+      const memberSnap = await tx.get(memberRef);
+      const kidsSnap = await tx.get(
+          famRef.collection("members").where("role", "in", ["child", "kid"]),
+      );
+      if (!memberSnap.exists) return;
+      const fresh = memberSnap.data() || {};
+      const premium = sub.isPremiumFamily(famSnap.data() || {}, Date.now());
+      const activeCount = kidsSnap.docs
+          .filter((doc) => limits.isActiveKid(doc.data() || {}))
+          .length;
+      const action = limits.kidLimitAction(before, fresh, activeCount, premium);
+      if (action === "delete") {
+        console.log("Deleting over-limit kid", familyId, memberRef.id);
+        tx.delete(memberRef);
+      } else if (action === "deactivate") {
+        console.log("Deactivating over-limit kid", familyId, memberRef.id);
+        // Inactive again, so this revert write does not re-enter.
+        tx.update(memberRef, {active: false});
+      }
+    });
+    return null;
+  }
+
+  // onCreate stays on this name so a functions deploy can update it in place.
+  // Creates of an active kid over the cap are deleted here (unless they
+  // already have XP). Inactive creates return immediately.
   exportsObj.enforceKidLimit = functions
       .region("us-central1")
       .firestore.document("families/{familyId}/members/{memberId}")
       .onCreate(async (snap, context) => {
-        const data = snap.data() || {};
-        if (!limits.isKidRole(data.role)) return null;
-        const familyId = context.params.familyId;
-        const famSnap = await db.collection("families").doc(familyId).get();
-        const fam = famSnap.data() || {};
-        if (sub.isPremiumFamily(fam, Date.now())) return null;
-        const kids = await db.collection("families").doc(familyId)
-            .collection("members").where("role", "in", ["child", "kid"]).get();
-        const active = kids.docs.filter((d) => (d.data() || {}).active !== false);
-        if (active.length > limits.FREE_KIDS) {
-          console.log("Deleting over-limit kid", familyId, snap.id);
-          await snap.ref.delete();
-        }
-        return null;
+        return revertOverLimitKid(
+            snap.ref,
+            context.params.familyId,
+            null,
+            snap.data() || {},
+        );
+      });
+
+  // The free-cap bypass is an update: create the kid with active:false (the
+  // create is within the cap) and later set active:true. onCreate does not
+  // see that write. Existing profiles are deactivated, never deleted.
+  exportsObj.enforceKidLimitOnUpdate = functions
+      .region("us-central1")
+      .firestore.document("families/{familyId}/members/{memberId}")
+      .onUpdate(async (change, context) => {
+        if (!change.after.exists) return null;
+        return revertOverLimitKid(
+            change.after.ref,
+            context.params.familyId,
+            change.before.data() || {},
+            change.after.data() || {},
+        );
       });
 
   exportsObj.enforceCustomChoreLimit = functions

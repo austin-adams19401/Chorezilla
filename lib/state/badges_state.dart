@@ -262,7 +262,129 @@ extension BadgeStateAuth on AppState {
       patchMap['coins'] = FieldValue.increment(totalBonusCoins);
     }
     patchMap['badges'] = newCurrentBadges;
-    await updateMember(memberId, patchMap);
+
+    final famId = _familyId;
+    if (famId == null) {
+      await updateMember(memberId, patchMap);
+      return badgeEvents;
+    }
+
+    final db = FirebaseFirestore.instance;
+    final asnRef = db
+        .collection('families')
+        .doc(famId)
+        .collection('assignments')
+        .doc(completedAssignment.id);
+    final memberRef =
+        db.collection('families').doc(famId).collection('members').doc(memberId);
+
+    // Bind this pass to the completion that is on the assignment now. A new
+    // submit writes a new badgeGrantSeq, so this pass will not grant against it.
+    final boundSnap = await asnRef.get();
+    final boundData = boundSnap.data();
+    final boundStatus =
+        boundData == null ? '' : (boundData['status'] as String? ?? '');
+    final boundSeq = (boundData?['badgeGrantSeq'] as num?)?.toInt();
+    if (!badgePassStillOwnsGrant(
+      status: boundStatus,
+      boundSeq: boundSeq,
+      currentSeq: boundSeq,
+    )) {
+      return [];
+    }
+
+    var applied = false;
+    await db.runTransaction((tx) async {
+      // Reset on every attempt. A skip that then retries and writes must
+      // still report the grants.
+      applied = false;
+      final asnSnap = await tx.get(asnRef);
+      final memSnap = await tx.get(memberRef);
+      final data = asnSnap.data();
+      final status = data == null ? '' : (data['status'] as String? ?? '');
+      final currentSeq = (data?['badgeGrantSeq'] as num?)?.toInt();
+      if (!badgePassStillOwnsGrant(
+        status: status,
+        boundSeq: boundSeq,
+        currentSeq: currentSeq,
+      )) {
+        return;
+      }
+
+      final mem = memSnap.data() ?? <String, dynamic>{};
+      final streakLedger = data?['undoLedger'] is Map
+          ? (data?['undoLedger'] as Map)['streak']
+          : null;
+      // The streak update may already have written lastActiveDate for the
+      // chore that finishes the day. That still counts as this completion's day.
+      final freshNewDay = completionCountsActiveDay(
+        today: todayDate,
+        memberLastActive: mem['lastActiveDate'],
+        streakLedger: streakLedger,
+      );
+      final write = Map<String, dynamic>.from(patchMap);
+      final counters = <String, int>{};
+      final counterField = categoryCounterField(cat);
+      const categoryFields = [
+        'roomChoresCompleted',
+        'laundryChoresCompleted',
+        'dishChoresCompleted',
+        'trashChoresCompleted',
+        'petChoresCompleted',
+      ];
+      for (final key in categoryFields) {
+        if (key == counterField) {
+          final current = (mem[key] as num?)?.toInt() ?? 0;
+          write[key] = current + 1;
+          counters[key] = 1;
+        } else {
+          // Do not overwrite a counter this completion did not change.
+          write.remove(key);
+        }
+      }
+      if (freshNewDay) {
+        final currentDays = (mem['activeDays'] as num?)?.toInt() ?? 0;
+        write['activeDays'] = currentDays + 1;
+        write['lastActiveDate'] = Timestamp.fromDate(todayDate);
+        counters['activeDays'] = 1;
+        if (allRequiredDone) {
+          final currentAllTask =
+              (mem['allTaskDaysCompleted'] as num?)?.toInt() ?? 0;
+          write['allTaskDaysCompleted'] = currentAllTask + 1;
+        } else {
+          write.remove('allTaskDaysCompleted');
+        }
+      } else {
+        write.remove('activeDays');
+        write.remove('lastActiveDate');
+        write.remove('allTaskDaysCompleted');
+      }
+
+      final ledgerPatch = <String, dynamic>{
+        'v': 1,
+        'reversed': false,
+        'badgeCoins': totalBonusCoins,
+        'counters': counters,
+        'dayMarker': freshNewDay
+            ? {
+                'applied': true,
+                'prevMs': activeDayPreviousMs(
+                  today: todayDate,
+                  memberLastActive: mem['lastActiveDate'],
+                  streakLedger: streakLedger,
+                ),
+                'wroteMs': todayDate.millisecondsSinceEpoch,
+              }
+            : {'applied': false},
+      };
+
+      tx.update(memberRef, write);
+      tx.update(asnRef, {
+        'undoLedger': mergeUndoLedger(data?['undoLedger'], ledgerPatch),
+      });
+      applied = true;
+    });
+    if (!applied) return [];
 
     return badgeEvents;
   }

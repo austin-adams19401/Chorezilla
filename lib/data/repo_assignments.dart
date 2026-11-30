@@ -378,13 +378,15 @@ Future<void> completeAssignment(
 
       if (requiresApproval) {
         // No XP/coins yet — parent approval will handle rewards.
+        // A new seq so an in-flight badge pass cannot attach to a later submit.
         updates['status'] = 'pending';
+        updates['badgeGrantSeq'] = DateTime.now().microsecondsSinceEpoch;
         tx.update(assignRef, updates);
         return;
       }
 
       updates['status'] = 'completed';
-      tx.update(assignRef, updates);
+      updates['badgeGrantSeq'] = DateTime.now().microsecondsSinceEpoch;
 
       final memData =
           memSnap.exists
@@ -402,11 +404,24 @@ Future<void> completeAssignment(
               )
               : false;
 
+      final streakFields =
+          allDone ? _streakUpdate(memData, DateTime.now()) : <String, dynamic>{};
+      // Replace any ledger left by an earlier undo. The badge pass merges
+      // category, activeDays, and badge coins onto this map afterward.
+      updates['undoLedger'] = freshUndoLedger(
+        totalChoresCompleted: 1,
+        streak: streakLedgerFromWrite(
+          memberBefore: memData,
+          streakFields: streakFields,
+        ),
+      );
+      tx.update(assignRef, updates);
+
       tx.update(memberRef, {
         'xp': FieldValue.increment(xp),
         'coins': FieldValue.increment(coins),
         'totalChoresCompleted': FieldValue.increment(1),
-        if (allDone) ..._streakUpdate(memData, DateTime.now()),
+        ...streakFields,
       });
     });
   }
@@ -441,11 +456,6 @@ Future<void> completeAssignment(
       // subsequent changes to family settings.
       final coins = asn.coinAward;
 
-      tx.update(asnRef, {
-        'status': 'completed',
-        'approvedAt': FieldValue.serverTimestamp(),
-      });
-
       final memData = memSnap.data() as Map<String, dynamic>;
 
       final String? dayKey = asn.due != null ? _dayKeyFor(asn.due!) : null;
@@ -459,11 +469,29 @@ Future<void> completeAssignment(
               )
               : false;
 
+      final streakFields =
+          allDone ? _streakUpdate(memData, DateTime.now()) : <String, dynamic>{};
+      final raw = asnSnap.data() as Map<String, dynamic>? ?? {};
+      // Keep category / badge-coin grants the kid's submit already recorded.
+      tx.update(asnRef, {
+        'status': 'completed',
+        'approvedAt': FieldValue.serverTimestamp(),
+        'undoLedger': mergeUndoLedger(raw['undoLedger'], {
+          'v': 1,
+          'reversed': false,
+          'totalChoresCompleted': 1,
+          'streak': streakLedgerFromWrite(
+            memberBefore: memData,
+            streakFields: streakFields,
+          ),
+        }),
+      });
+
       tx.update(memberRef, {
         'xp': FieldValue.increment(asn.xp),
         'coins': FieldValue.increment(coins),
         'totalChoresCompleted': FieldValue.increment(1),
-        if (allDone) ..._streakUpdate(memData, DateTime.now()),
+        ...streakFields,
       });
 
       final evRef = eventsColl(firebaseDB, familyId).doc();
@@ -528,27 +556,37 @@ Future<void> undoAssignmentCompletion(
       }
 
       final memData = memSnap.data() as Map<String, dynamic>;
-      final currentXp = (memData['xp'] as num?)?.toInt() ?? 0;
-      final currentCoins = (memData['coins'] as num?)?.toInt() ?? 0;
+      final subtract = shouldSubtractUndoRewards(
+        statusToString(asn.status),
+        raw['undoLedger'],
+      );
+      final undo = memberFieldsForUndo(
+        member: memData,
+        xpToRevert: xpToRevert,
+        choreCoinsToRevert: coinsToRevert,
+        ledger: raw['undoLedger'],
+      );
 
-      var newXp = currentXp - xpToRevert;
-      var newCoins = currentCoins - coinsToRevert;
-      if (newXp < 0) newXp = 0;
-      if (newCoins < 0) newCoins = 0;
-
-      // 4) WRITES: now that all reads are done
-
-      // Re-open the assignment
+      // 4) WRITES: now that all reads are done.
+      // Status goes back to assigned either way. A ledger already marked
+      // reversed does not subtract again.
       tx.update(asnRef, {
         'status': 'assigned',
         'completedAt': null,
         'approvedAt': null,
+        'undoLedger': markUndoLedgerReversed(raw['undoLedger']),
       });
 
-      // Adjust XP/coins
-      tx.update(memberRef, {'xp': newXp, 'coins': newCoins});
+      if (subtract && undo.apply) {
+        final memberUpdate = <String, dynamic>{...undo.fields};
+        if (undo.restoreLastActive) {
+          final ms = undo.lastActiveMs;
+          memberUpdate['lastActiveDate'] =
+              ms == null ? null : Timestamp.fromMillisecondsSinceEpoch(ms);
+        }
+        tx.update(memberRef, memberUpdate);
+      }
 
-      // Optional: log an event
       final evRef = eventsColl(firebaseDB, familyId).doc();
       tx.set(evRef, {
         'type': 'assignment_undone',
@@ -558,6 +596,9 @@ Future<void> undoAssignmentCompletion(
           'assignmentId': asn.id,
           'xp': xpToRevert,
           'coins': coinsToRevert,
+          'badgeCoins': undo.badgeCoins,
+          'totalChoresCompleted': undo.totalChoresDelta,
+          'rewardsReversed': subtract && undo.apply,
         },
         'createdAt': FieldValue.serverTimestamp(),
       });

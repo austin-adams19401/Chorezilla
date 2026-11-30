@@ -1198,7 +1198,7 @@ class _KidTodayCard extends StatelessWidget {
           title: const Text('Undo this chore?'),
           content: Text(
             'This will mark "${assignment.choreTitle}" as not done and '
-            'remove the XP and coins that were awarded.',
+            'take back the XP, coins, and progress from that completion.',
           ),
           actions: [
             TextButton(
