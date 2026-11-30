@@ -19,6 +19,7 @@ import 'package:image_picker/image_picker.dart';
 import 'package:provider/provider.dart';
 
 import 'package:chorezilla/data/chorezilla_repo.dart';
+import 'package:chorezilla/logic/bonus_claim.dart';
 import 'package:chorezilla/services/subscription_service.dart';
 
 import 'package:chorezilla/state/app_state.dart';
@@ -320,18 +321,21 @@ class _KidDashboardPageState extends State<KidDashboardPage>
     (c) => c.active && (c.bonusOnly == true),
   );
 
-  // Chores this kid already has today (any status)
+  // Chores this kid already has today. A rejected bonus can be claimed again.
   final takenChoreIds = allForKid
+    .where((a) => !(a.bonus && a.status == AssignmentStatus.rejected))
     .map((a) => a.choreId)
     .where((id) => id.isNotEmpty)
     .toSet();
 
-  // Bonus chores completed or pending by ANY family member today
+  // Another kid already holds this bonus today (picked up, submitted, or done).
+  // Rejected rows stay off this list. The claim transaction is what stops a
+  // second tap that lands before this stream updates.
   final familyClaimedBonusIds = _todayAllFamilyAssignments
     .where((a) =>
         a.bonus &&
-        (a.status == AssignmentStatus.completed ||
-         a.status == AssignmentStatus.pending))
+        a.memberId != member.id &&
+        a.status != AssignmentStatus.rejected)
     .map((a) => a.choreId)
     .toSet();
 
@@ -1734,11 +1738,48 @@ class _PendingRewardsBanner extends StatelessWidget {
   }
 }
 
-class _BonusChoresSection extends StatelessWidget {
+class _BonusChoresSection extends StatefulWidget {
   const _BonusChoresSection({required this.kid, required this.chores});
 
   final Member kid;
   final List<Chore> chores;
+
+  @override
+  State<_BonusChoresSection> createState() => _BonusChoresSectionState();
+}
+
+class _BonusChoresSectionState extends State<_BonusChoresSection> {
+  final Set<String> _claiming = {};
+
+  Future<void> _claim(Chore chore) async {
+    if (_claiming.contains(chore.id)) return;
+    setState(() => _claiming.add(chore.id));
+    final messenger = ScaffoldMessenger.of(context);
+    final app = context.read<AppState>();
+    try {
+      final created = await app.pickupBonusChore(
+        memberId: widget.kid.id,
+        choreId: chore.id,
+      );
+      messenger.showSnackBar(
+        SnackBar(
+          content: Text(
+            created
+                ? '"${chore.title}" was added to your list for today!'
+                : '"${chore.title}" is already on your list today.',
+          ),
+        ),
+      );
+    } on BonusAlreadyClaimedException catch (e) {
+      messenger.showSnackBar(SnackBar(content: Text(e.message)));
+    } catch (e) {
+      messenger.showSnackBar(
+        SnackBar(content: Text('Could not add chore: $e')),
+      );
+    } finally {
+      if (mounted) setState(() => _claiming.remove(chore.id));
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -1746,6 +1787,7 @@ class _BonusChoresSection extends StatelessWidget {
     final cs = theme.colorScheme;
     final app = context.read<AppState>();
     final family = app.family;
+    final chores = widget.chores;
 
     return Card(
       color: cs.surface,
@@ -1824,30 +1866,12 @@ class _BonusChoresSection extends StatelessWidget {
                       ),
                       const SizedBox(width: 8),
                       FilledButton.tonal(
-                        onPressed: () async {
-                          try {
-                            await app.pickupBonusChore(
-                              memberId: kid.id,
-                              choreId: chore.id,
-                            );
-                            if (!context.mounted) return;
-                            ScaffoldMessenger.of(context).showSnackBar(
-                              SnackBar(
-                                content: Text(
-                                  '"${chore.title}" was added to your list for today!',
-                                ),
-                              ),
-                            );
-                          } catch (e) {
-                            if (!context.mounted) return;
-                            ScaffoldMessenger.of(context).showSnackBar(
-                              SnackBar(
-                                content: Text('Could not add chore: $e'),
-                              ),
-                            );
-                          }
-                        },
-                        child: const Text('Do this'),
+                        onPressed: _claiming.contains(chore.id)
+                            ? null
+                            : () => _claim(chore),
+                        child: Text(
+                          _claiming.contains(chore.id) ? 'Adding…' : 'Do this',
+                        ),
                       ),
                     ],
                   ),
