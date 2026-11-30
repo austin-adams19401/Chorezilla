@@ -131,6 +131,8 @@ void main() {
         starterChorePoints(4, difficultyToXp: const {1: 10}),
         40,
       );
+      expect(starterChorePoints(0), 0);
+      expect(calcAwards(difficulty: 0, settings: settings).xp, 0);
     });
 
     test('the planner limit matches SubscriptionLimits', () {
@@ -263,6 +265,7 @@ void main() {
       expect(bed.existingChoreId, 'bed');
       expect(bed.alreadyScheduled, isTrue);
       expect(bed.countsAsCustom, isFalse);
+      expect(bed.title, 'make your bed');
 
       final sweep = plan.items.firstWhere(
         (item) => item.sourceTemplateId == 'early-sweep',
@@ -276,8 +279,69 @@ void main() {
       expect(dog.countsAsCustom, isFalse);
 
       expect(plan.assignExistingCount, 0);
-      expect(plan.alreadyOnListTitles, ['Make Your Bed']);
+      expect(plan.alreadyOnListTitles, ['make your bed']);
       expect(plan.createCount, drafts.length - 1);
+    });
+
+    test('a reused chore previews the live difficulty, icon, and approval', () {
+      final drafts = pack();
+      drafts.first.difficulty = 5;
+      drafts.first.icon = '🔥';
+      drafts.first.title = 'make your bed';
+      final plan = planStarterPack(
+        drafts: drafts,
+        existingChores: const [
+          StarterExistingChore(
+            id: 'bed',
+            title: 'Make Your Bed',
+            icon: '🛏️',
+            difficulty: 2,
+            requiresApproval: true,
+          ),
+        ],
+        scheduledChoreIds: const {},
+        currentCustomChoreCount: 0,
+        isPremium: false,
+      );
+      final bed = plan.items.firstWhere((item) => item.existingChoreId == 'bed');
+      expect(bed.title, 'Make Your Bed');
+      expect(bed.icon, '🛏️');
+      expect(bed.difficulty, 2);
+      expect(bed.requiresApproval, isTrue);
+      expect(bed.countsAsCustom, isFalse);
+    });
+
+    test('today\'s assignment is skipped when one already exists', () {
+      final saturday = DateTime(2026, 6, 13);
+      expect(saturday.weekday, DateTime.saturday);
+      expect(
+        shouldCreateStarterAssignment(
+          weeklyDays: null,
+          date: saturday,
+          alreadyAssignedToday: true,
+        ),
+        isFalse,
+      );
+      expect(
+        shouldCreateStarterAssignment(
+          weeklyDays: const [DateTime.saturday],
+          date: saturday,
+          alreadyAssignedToday: false,
+        ),
+        isTrue,
+      );
+      expect(
+        shouldCreateStarterAssignment(
+          weeklyDays: const [DateTime.saturday],
+          date: saturday.add(const Duration(days: 1)),
+          alreadyAssignedToday: false,
+        ),
+        isFalse,
+      );
+      expect(
+        starterAssignmentKey('chore', 'kid'),
+        'chore|kid',
+      );
     });
 
     test('a matching chore that is not scheduled yet is reused', () {

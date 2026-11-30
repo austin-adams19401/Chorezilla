@@ -53,6 +53,22 @@ extension StarterPackWrites on AppState {
     final dayKey = _dateKey(today);
     final liveById = {for (final chore in chores) chore.id: chore};
 
+    // Same dedupe the daily generator uses: any assignment already stored
+    // for this chore and kid today is left alone, including pending and
+    // completed ones. Merging `status: assigned` over that doc would put a
+    // finished chore back on the list.
+    final existingToday = await assignmentsRef
+        .where('dayKey', isEqualTo: dayKey)
+        .get();
+    final takenToday = <String>{};
+    for (final doc in existingToday.docs) {
+      final data = doc.data() as Map<String, dynamic>? ?? {};
+      final choreId = (data['choreId'] as String?) ?? '';
+      final memberId = (data['memberId'] as String?) ?? '';
+      if (choreId.isEmpty || memberId.isEmpty) continue;
+      takenToday.add(starterAssignmentKey(choreId, memberId));
+    }
+
     final batch = db.batch();
     var created = 0;
     var assignedExisting = 0;
@@ -142,7 +158,16 @@ extension StarterPackWrites on AppState {
         'updatedAt': FieldValue.serverTimestamp(),
       });
 
-      if (!starterScheduleOccursOn(days, today)) continue;
+      if (!shouldCreateStarterAssignment(
+        weeklyDays: days,
+        date: today,
+        alreadyAssignedToday: takenToday.contains(
+          starterAssignmentKey(choreId, kidId),
+        ),
+      )) {
+        continue;
+      }
+      takenToday.add(starterAssignmentKey(choreId, kidId));
 
       final award = calcAwards(difficulty: difficulty, settings: fam.settings);
       final asgId = 'asg_${choreId}_${kidId}_$dayKey';

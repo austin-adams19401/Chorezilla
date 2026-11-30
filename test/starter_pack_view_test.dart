@@ -122,10 +122,46 @@ void main() {
       onAdd: () => added++,
     );
 
+    expect(find.text('Needs your approval'), findsNothing);
     expect(find.textContaining('already there'), findsOneWidget);
     expect(find.text('Counts as a custom chore'), findsNWidgets(2));
     await tester.tap(find.text(starterPackAddLabel(plan)));
     await tester.pump();
     expect(added, 1);
+  });
+
+  testWidgets('a reused chore shows the family chore, not the suggestion', (tester) async {
+    final drafts = starterDraftsFor(StarterAgeBand.ages6to8);
+    drafts.first.difficulty = 5;
+    drafts.first.icon = '🔥';
+    final plan = planStarterPack(
+      drafts: drafts,
+      existingChores: const [
+        StarterExistingChore(
+          id: 'bed',
+          title: 'Make Your Bed',
+          icon: '🛏️',
+          difficulty: 4,
+          requiresApproval: true,
+        ),
+      ],
+      scheduledChoreIds: const {},
+      currentCustomChoreCount: 0,
+      isPremium: false,
+    );
+
+    await pumpView(
+      tester,
+      band: StarterAgeBand.ages6to8,
+      drafts: drafts,
+      plan: plan,
+      onSelectBand: (_) {},
+      onToggle: (_, _) {},
+    );
+
+    expect(find.textContaining('Hard · 50 XP'), findsOneWidget);
+    expect(find.text('Needs your approval'), findsOneWidget);
+    expect(find.textContaining('Epic'), findsNothing);
+    expect(find.text('🔥'), findsNothing);
   });
 }

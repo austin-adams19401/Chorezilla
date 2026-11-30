@@ -182,12 +182,18 @@ class StarterExistingChore {
   const StarterExistingChore({
     required this.id,
     required this.title,
+    this.icon,
+    this.difficulty = 1,
+    this.requiresApproval = false,
     this.active = true,
     this.bonusOnly = false,
   });
 
   final String id;
   final String title;
+  final String? icon;
+  final int difficulty;
+  final bool requiresApproval;
   final bool active;
   final bool bonusOnly;
 }
@@ -202,6 +208,7 @@ class StarterPackItem {
     required this.category,
     required this.countsAsCustom,
     required this.alreadyScheduled,
+    this.requiresApproval = false,
     this.existingChoreId,
     this.weeklyDays,
   });
@@ -218,6 +225,10 @@ class StarterPackItem {
 
   /// True when this line creates a chore that spends a custom-chore slot.
   final bool countsAsCustom;
+
+  /// Copied from the live chore when this line reuses one. New chores do not
+  /// require approval, matching the chore editor's default.
+  final bool requiresApproval;
 
   /// The family already has an active, non-bonus chore with this title.
   final String? existingChoreId;
@@ -284,6 +295,9 @@ class StarterPackApplyResult {
 /// A null [difficultyToXp] uses the built-in family table. A provided map
 /// that is missing [difficulty] falls back to `clamp(1, 5) * 10`.
 int starterChorePoints(int difficulty, {Map<int, int>? difficultyToXp}) {
+  // A reminder is worth nothing, matching calcAwards. createChore only
+  // reaches the clamp fallback for a difficulty the table does not list.
+  if (difficulty <= 0) return 0;
   final table = difficultyToXp ?? kDefaultDifficultyPoints;
   if (table.containsKey(difficulty)) return table[difficulty]!;
   final safe = difficulty.clamp(1, 5);
@@ -310,6 +324,23 @@ bool starterScheduleOccursOn(List<int>? weeklyDays, DateTime date) {
   if (weeklyDays == null || weeklyDays.isEmpty) return true;
   return weeklyDays.contains(date.weekday);
 }
+
+/// Today's assignment is created only when the schedule includes [date] and
+/// this kid does not already have one. An existing row, including a finished
+/// or pending one, is left alone. That matches the daily generator, which
+/// skips any assignment already stored for the chore and kid.
+bool shouldCreateStarterAssignment({
+  required List<int>? weeklyDays,
+  required DateTime date,
+  required bool alreadyAssignedToday,
+}) {
+  if (alreadyAssignedToday) return false;
+  return starterScheduleOccursOn(weeklyDays, date);
+}
+
+/// Key used to notice an assignment that already exists for a kid today.
+String starterAssignmentKey(String choreId, String memberId) =>
+    '$choreId|$memberId';
 
 String starterDifficultyLabel(int difficulty) {
   switch (difficulty) {
@@ -396,20 +427,28 @@ StarterPackPlan planStarterPack({
     final countsAsCustom = existing == null && !isBuiltInChoreTitle(title);
     if (countsAsCustom) newCustom++;
 
-    final difficulty = draft.difficulty.clamp(1, 5);
-    final icon = draft.icon.trim().isEmpty
+    final draftedDifficulty = draft.difficulty.clamp(1, 5);
+    final draftedIcon = draft.icon.trim().isEmpty
         ? draft.template.icon
         : draft.icon.trim();
+    // A reused chore keeps the points, icon, title, and approval the family
+    // already saved. The checklist has to show those, because that is what
+    // the assignment copies.
+    final liveIcon = existing?.icon?.trim();
+    final icon = existing != null && liveIcon != null && liveIcon.isNotEmpty
+        ? liveIcon
+        : draftedIcon;
 
     items.add(
       StarterPackItem(
         sourceTemplateId: draft.template.id,
-        title: title,
+        title: existing?.title ?? title,
         description: savedStarterDescription(draft.description),
         icon: icon,
-        difficulty: difficulty,
+        difficulty: existing?.difficulty ?? draftedDifficulty,
         category: draft.template.category,
         countsAsCustom: countsAsCustom,
+        requiresApproval: existing?.requiresApproval ?? false,
         existingChoreId: existing?.id,
         alreadyScheduled: alreadyScheduled,
         weeklyDays: draft.template.weeklyDays,

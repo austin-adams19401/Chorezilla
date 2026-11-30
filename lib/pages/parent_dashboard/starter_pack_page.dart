@@ -185,6 +185,9 @@ class _StarterPackPageState extends State<StarterPackPage> {
           StarterExistingChore(
             id: chore.id,
             title: chore.title,
+            icon: chore.icon,
+            difficulty: chore.difficulty,
+            requiresApproval: chore.requiresApproval,
             active: chore.active,
             bonusOnly: chore.bonusOnly,
           ),
@@ -241,78 +244,20 @@ class _StarterPackPageState extends State<StarterPackPage> {
 
   Future<void> _edit(int index) async {
     final draft = _drafts[index];
-    final title = TextEditingController(text: draft.title);
-    final description = TextEditingController(text: draft.description);
-    var difficulty = draft.difficulty.clamp(1, 5);
-    final saved = await showDialog<bool>(
+    final saved = await showDialog<_ChoreEdit>(
       context: context,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setLocal) => AlertDialog(
-          title: const Text('Tweak this chore'),
-          content: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                TextField(
-                  controller: title,
-                  maxLength: kStarterChoreTitleMaxLength,
-                  textCapitalization: TextCapitalization.sentences,
-                  decoration: const InputDecoration(
-                    labelText: 'Title',
-                  ),
-                ),
-                TextField(
-                  controller: description,
-                  minLines: 2,
-                  maxLines: 4,
-                  textCapitalization: TextCapitalization.sentences,
-                  decoration: const InputDecoration(
-                    labelText: 'What to do',
-                  ),
-                ),
-                const SizedBox(height: 8),
-                DropdownButtonFormField<int>(
-                  initialValue: difficulty,
-                  decoration: const InputDecoration(labelText: 'Difficulty'),
-                  items: [
-                    for (var level = 1; level <= 5; level++)
-                      DropdownMenuItem(
-                        value: level,
-                        child: Text(
-                          '${starterDifficultyLabel(level)} · ${_pointsFor(level)} XP',
-                        ),
-                      ),
-                  ],
-                  onChanged: (value) {
-                    if (value == null) return;
-                    setLocal(() => difficulty = value);
-                  },
-                ),
-              ],
-            ),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(ctx, false),
-              child: const Text('Cancel'),
-            ),
-            FilledButton(
-              onPressed: () => Navigator.pop(ctx, true),
-              child: const Text('Save'),
-            ),
-          ],
-        ),
+      builder: (ctx) => _TweakChoreDialog(
+        initialTitle: draft.title,
+        initialDescription: draft.description,
+        initialDifficulty: draft.difficulty,
+        pointsFor: _pointsFor,
       ),
     );
-    final nextTitle = title.text;
-    final nextDescription = description.text;
-    title.dispose();
-    description.dispose();
-    if (saved != true || !mounted) return;
+    if (saved == null || !mounted) return;
     setState(() {
-      draft.title = nextTitle;
-      draft.description = nextDescription;
-      draft.difficulty = difficulty;
+      draft.title = saved.title;
+      draft.description = saved.description;
+      draft.difficulty = saved.difficulty;
     });
   }
 
@@ -386,6 +331,120 @@ class _StarterPackPageState extends State<StarterPackPage> {
         onAdd: _add,
         onSkip: () => Navigator.of(context).pop(),
       ),
+    );
+  }
+}
+
+class _ChoreEdit {
+  const _ChoreEdit({
+    required this.title,
+    required this.description,
+    required this.difficulty,
+  });
+
+  final String title;
+  final String description;
+  final int difficulty;
+}
+
+/// Owns the text controllers so they are disposed with the route, after the
+/// exit animation, instead of while the fields are still on screen.
+class _TweakChoreDialog extends StatefulWidget {
+  const _TweakChoreDialog({
+    required this.initialTitle,
+    required this.initialDescription,
+    required this.initialDifficulty,
+    required this.pointsFor,
+  });
+
+  final String initialTitle;
+  final String initialDescription;
+  final int initialDifficulty;
+  final int Function(int difficulty) pointsFor;
+
+  @override
+  State<_TweakChoreDialog> createState() => _TweakChoreDialogState();
+}
+
+class _TweakChoreDialogState extends State<_TweakChoreDialog> {
+  late final TextEditingController _title;
+  late final TextEditingController _description;
+  late int _difficulty;
+
+  @override
+  void initState() {
+    super.initState();
+    _title = TextEditingController(text: widget.initialTitle);
+    _description = TextEditingController(text: widget.initialDescription);
+    _difficulty = widget.initialDifficulty.clamp(1, 5);
+  }
+
+  @override
+  void dispose() {
+    _title.dispose();
+    _description.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: const Text('Tweak this chore'),
+      content: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            TextField(
+              controller: _title,
+              maxLength: kStarterChoreTitleMaxLength,
+              textCapitalization: TextCapitalization.sentences,
+              decoration: const InputDecoration(labelText: 'Title'),
+            ),
+            TextField(
+              controller: _description,
+              minLines: 2,
+              maxLines: 4,
+              textCapitalization: TextCapitalization.sentences,
+              decoration: const InputDecoration(labelText: 'What to do'),
+            ),
+            const SizedBox(height: 8),
+            DropdownButtonFormField<int>(
+              initialValue: _difficulty,
+              decoration: const InputDecoration(labelText: 'Difficulty'),
+              items: [
+                for (var level = 1; level <= 5; level++)
+                  DropdownMenuItem(
+                    value: level,
+                    child: Text(
+                      '${starterDifficultyLabel(level)} · ${widget.pointsFor(level)} XP',
+                    ),
+                  ),
+              ],
+              onChanged: (value) {
+                if (value == null) return;
+                setState(() => _difficulty = value);
+              },
+            ),
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: const Text('Cancel'),
+        ),
+        FilledButton(
+          onPressed: () => Navigator.pop(
+            context,
+            _ChoreEdit(
+              title: _title.text,
+              description: _description.text,
+              difficulty: _difficulty,
+            ),
+          ),
+          child: const Text('Save'),
+        ),
+      ],
     );
   }
 }

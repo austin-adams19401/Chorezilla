@@ -124,7 +124,7 @@ class StarterPackView extends StatelessWidget {
                   _ChoreTile(
                     draft: drafts[i],
                     item: _itemFor(drafts[i]),
-                    points: _points(drafts[i].difficulty),
+                    pointsFor: _points,
                     busy: busy,
                     onToggle: (selected) => onToggle(i, selected),
                     onEdit: () => onEdit(i),
@@ -319,7 +319,7 @@ class _ChoreTile extends StatelessWidget {
   const _ChoreTile({
     required this.draft,
     required this.item,
-    required this.points,
+    required this.pointsFor,
     required this.busy,
     required this.onToggle,
     required this.onEdit,
@@ -327,7 +327,7 @@ class _ChoreTile extends StatelessWidget {
 
   final StarterChoreDraft draft;
   final StarterPackItem? item;
-  final int points;
+  final int Function(int difficulty) pointsFor;
   final bool busy;
   final ValueChanged<bool> onToggle;
   final VoidCallback onEdit;
@@ -341,6 +341,14 @@ class _ChoreTile extends StatelessWidget {
     final reusesExisting = item?.existingChoreId != null;
     final checked = locked || draft.selected;
     final duplicate = draft.selected && item == null;
+    final shownTitle = reusesExisting
+        ? item!.title
+        : (draft.title.trim().isEmpty ? 'Untitled chore' : draft.title.trim());
+    final shownIcon = reusesExisting
+        ? item!.icon
+        : (draft.icon.trim().isEmpty ? draft.template.icon : draft.icon);
+    final shownDifficulty = reusesExisting ? item!.difficulty : draft.difficulty;
+    final shownPoints = pointsFor(shownDifficulty);
 
     return Card(
       margin: const EdgeInsets.only(bottom: 8),
@@ -369,7 +377,7 @@ class _ChoreTile extends StatelessWidget {
                 borderRadius: BorderRadius.circular(12),
               ),
               child: Text(
-                draft.icon.trim().isEmpty ? draft.template.icon : draft.icon,
+                shownIcon,
                 style: const TextStyle(fontSize: 24),
               ),
             ),
@@ -379,14 +387,19 @@ class _ChoreTile extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
-                    draft.title.trim().isEmpty ? 'Untitled chore' : draft.title.trim(),
+                    shownTitle,
                     style: ts.titleSmall?.copyWith(fontWeight: FontWeight.w700),
                   ),
                   const SizedBox(height: 2),
                   Text(
-                    '${starterDifficultyLabel(draft.difficulty)} · $points XP · ${starterScheduleLabel(draft.template.weeklyDays)}',
+                    '${starterDifficultyLabel(shownDifficulty)} · $shownPoints XP · ${starterScheduleLabel(reusesExisting ? item!.weeklyDays : draft.template.weeklyDays)}',
                     style: ts.bodySmall?.copyWith(color: cs.onSurfaceVariant),
                   ),
+                  if (reusesExisting && item!.requiresApproval)
+                    Text(
+                      'Needs your approval',
+                      style: ts.labelSmall?.copyWith(color: cs.onSurfaceVariant),
+                    ),
                   if (locked)
                     Text(
                       'Already on their list',
