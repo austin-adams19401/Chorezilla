@@ -136,12 +136,19 @@ class _KidMonthScreenState extends State<KidMonthScreen> {
                 getStatus: (date) =>
                     app.dayStatusForRange(widget.member.id, date),
                 onDayTap: (date) {
+                  final status = app.dayStatusForRange(
+                    widget.member.id,
+                    date,
+                  );
                   showModalBottomSheet(
                     context: context,
                     isScrollControlled: true,
                     showDragHandle: true,
-                    builder: (_) =>
-                        DayDetailSheet(member: widget.member, date: date),
+                    builder: (_) => DayDetailSheet(
+                      member: widget.member,
+                      date: date,
+                      initialStatus: status,
+                    ),
                   );
                 },
               ),

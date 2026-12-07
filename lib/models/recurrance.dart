@@ -122,29 +122,55 @@ bool scheduleOccursOnDate(Recurrence r, DateTime date) {
       return startDay == thisDay;
 
     case 'alternating_weeks':
-      final start = r.startDate;
-      if (start == null) return false;
-      // Normalise both dates to Monday of their respective weeks.
-      final startMonday = start.subtract(Duration(days: start.weekday - 1));
-      final thisMonday = date.subtract(Duration(days: date.weekday - 1));
-      final anchorDay = DateTime(
-        startMonday.year,
-        startMonday.month,
-        startMonday.day,
-      );
-      final thisDay = DateTime(
-        thisMonday.year,
-        thisMonday.month,
-        thisMonday.day,
-      );
-      final weeksDiff = thisDay.difference(anchorDay).inDays ~/ 7;
+      final weeksDiff = _alternatingWeekIndex(r, date);
+      if (weeksDiff == null) return false;
       final isHomeWeek = weeksDiff >= 0 && weeksDiff % 2 == 0;
       if (!isHomeWeek) return false;
-      final days = r.daysOfWeek;
-      if (days != null && days.isNotEmpty) return days.contains(date.weekday);
-      return true;
+      return _alternatingDaySelected(r, date);
 
     default:
       return false;
   }
+}
+
+/// Whether an `alternating_weeks` fallback sibling should receive the chore
+/// on [date].
+///
+/// The primary kid's schedule does not occur on an away week, on home-week
+/// days outside [Recurrence.daysOfWeek], or before the anchor. Only the away
+/// week is a substitution: the same weekdays the primary kid would do on a
+/// home week. A missing start date does not substitute.
+bool alternatingWeeksFallbackOccursOnDate(Recurrence r, DateTime date) {
+  if (r.type != 'alternating_weeks') return false;
+  final weeksDiff = _alternatingWeekIndex(r, date);
+  if (weeksDiff == null) return false;
+  final isOffWeek = weeksDiff >= 0 && weeksDiff % 2 == 1;
+  if (!isOffWeek) return false;
+  return _alternatingDaySelected(r, date);
+}
+
+/// Week index of [date] relative to the alternating-weeks anchor.
+///
+/// 0 is the anchor's home week. Odd indexes at or after the anchor are away
+/// weeks. Null when [r] has no start date. Weeks before the anchor are negative.
+int? _alternatingWeekIndex(Recurrence r, DateTime date) {
+  final start = r.startDate;
+  if (start == null) return null;
+  // Normalise both dates to Monday of their respective weeks.
+  final startMonday = start.subtract(Duration(days: start.weekday - 1));
+  final thisMonday = date.subtract(Duration(days: date.weekday - 1));
+  final anchorDay = DateTime(
+    startMonday.year,
+    startMonday.month,
+    startMonday.day,
+  );
+  final thisDay = DateTime(thisMonday.year, thisMonday.month, thisMonday.day);
+  return thisDay.difference(anchorDay).inDays ~/ 7;
+}
+
+/// Home-week weekday filter. An empty or missing list means every day.
+bool _alternatingDaySelected(Recurrence r, DateTime date) {
+  final days = r.daysOfWeek;
+  if (days != null && days.isNotEmpty) return days.contains(date.weekday);
+  return true;
 }
