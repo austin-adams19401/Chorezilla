@@ -263,4 +263,114 @@ void main() {
       );
     });
   });
+
+  group('alternatingWeeksFallbackOccursOnDate', () {
+    // 2026-01-05 is a Monday. The following week (Jan 12) is the away week.
+    final anchor = DateTime(2026, 1, 5, 15, 30);
+
+    test('substitutes only on the scheduled days of the away week', () {
+      final rule = Recurrence(
+        type: 'alternating_weeks',
+        startDate: anchor,
+        daysOfWeek: const [1, 3, 5],
+      );
+
+      // Home week, including a day the primary kid does not do.
+      expect(
+        alternatingWeeksFallbackOccursOnDate(rule, DateTime(2026, 1, 5)),
+        isFalse,
+      );
+      expect(
+        alternatingWeeksFallbackOccursOnDate(rule, DateTime(2026, 1, 6)),
+        isFalse,
+      );
+
+      // Away week: Monday, Wednesday, Friday only.
+      expect(
+        alternatingWeeksFallbackOccursOnDate(rule, DateTime(2026, 1, 12)),
+        isTrue,
+      );
+      expect(
+        alternatingWeeksFallbackOccursOnDate(rule, DateTime(2026, 1, 13)),
+        isFalse,
+      );
+      expect(
+        alternatingWeeksFallbackOccursOnDate(rule, DateTime(2026, 1, 14)),
+        isTrue,
+      );
+      expect(
+        alternatingWeeksFallbackOccursOnDate(rule, DateTime(2026, 1, 16)),
+        isTrue,
+      );
+
+      // Next home week.
+      expect(
+        alternatingWeeksFallbackOccursOnDate(rule, DateTime(2026, 1, 19)),
+        isFalse,
+      );
+    });
+
+    test('no weekday filter fills every day of the away week', () {
+      final rule = Recurrence(type: 'alternating_weeks', startDate: anchor);
+
+      expect(
+        alternatingWeeksFallbackOccursOnDate(rule, DateTime(2026, 1, 11)),
+        isFalse,
+      );
+      expect(
+        alternatingWeeksFallbackOccursOnDate(rule, DateTime(2026, 1, 12)),
+        isTrue,
+      );
+      expect(
+        alternatingWeeksFallbackOccursOnDate(rule, DateTime(2026, 1, 18)),
+        isTrue,
+      );
+      expect(
+        alternatingWeeksFallbackOccursOnDate(rule, DateTime(2026, 1, 19)),
+        isFalse,
+      );
+    });
+
+    test('weeks before the anchor and a missing start do not substitute', () {
+      final rule = Recurrence(
+        type: 'alternating_weeks',
+        startDate: DateTime(2026, 1, 11), // Sunday of the anchor week
+      );
+      expect(
+        alternatingWeeksFallbackOccursOnDate(rule, DateTime(2025, 12, 29)),
+        isFalse,
+      );
+      expect(
+        alternatingWeeksFallbackOccursOnDate(rule, DateTime(2026, 1, 5)),
+        isFalse,
+      );
+      expect(
+        alternatingWeeksFallbackOccursOnDate(rule, DateTime(2026, 1, 12)),
+        isTrue,
+      );
+
+      const missing = Recurrence(type: 'alternating_weeks');
+      expect(
+        alternatingWeeksFallbackOccursOnDate(missing, DateTime(2026, 1, 12)),
+        isFalse,
+      );
+    });
+
+    test('other recurrence types never substitute', () {
+      expect(
+        alternatingWeeksFallbackOccursOnDate(
+          const Recurrence(type: 'daily'),
+          DateTime(2026, 1, 12),
+        ),
+        isFalse,
+      );
+      expect(
+        alternatingWeeksFallbackOccursOnDate(
+          const Recurrence(type: 'weekly', daysOfWeek: [1]),
+          DateTime(2026, 1, 12),
+        ),
+        isFalse,
+      );
+    });
+  });
 }

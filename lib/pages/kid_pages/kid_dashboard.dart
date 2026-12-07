@@ -20,6 +20,7 @@ import 'package:provider/provider.dart';
 
 import 'package:chorezilla/data/chorezilla_repo.dart';
 import 'package:chorezilla/logic/bonus_claim.dart';
+import 'package:chorezilla/logic/photo_proof.dart';
 import 'package:chorezilla/services/subscription_service.dart';
 
 import 'package:chorezilla/state/app_state.dart';
@@ -691,56 +692,30 @@ class _KidDashboardPageState extends State<KidDashboardPage>
     try {
       File? file;
 
-      // Only ask for photo proof if this assignment requires parent approval.
-      if (a.requiresApproval) {
-        // Ask how they want to proceed (camera / gallery / no photo / cancel)
-        final choice = await showDialog<ProofChoice>(
-          context: context,
-          barrierDismissible: false, // can't tap outside to dismiss
-          builder: (ctx) {
-            return AlertDialog(
-              title: const Text('Add a photo?'),
-              content: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  ListTile(
-                    leading: const Icon(Icons.camera_alt),
-                    title: const Text('Take photo'),
-                    onTap: () => Navigator.of(ctx).pop(ProofChoice.camera),
-                  ),
-                  ListTile(
-                    leading: const Icon(Icons.photo_library),
-                    title: const Text('Choose from gallery'),
-                    onTap: () => Navigator.of(ctx).pop(ProofChoice.gallery),
-                  ),
-                  const Divider(height: 16),
-                  ListTile(
-                    leading: const Icon(Icons.check_circle_outline),
-                    title: const Text('Mark done without photo'),
-                    onTap: () => Navigator.of(ctx).pop(ProofChoice.skip),
-                  ),
-                  const SizedBox(height: 4),
-                  TextButton.icon(
-                    onPressed: () => Navigator.of(ctx).pop(null),
-                    icon: const Icon(Icons.close),
-                    label: const Text('Cancel'),
-                  ),
-                ],
-              ),
-            );
-          },
+      // The live chore wins so editing "Require photo" applies before the
+      // next assignment is generated. An assignment written by an older
+      // client omits the field, which reads as false.
+      final photoPolicy = photoProofPolicy(
+        requiresApproval: a.requiresApproval,
+        choreLoaded: chore != null,
+        choreRequirePhoto: chore?.requirePhoto ?? false,
+        assignmentRequirePhoto: a.requirePhoto,
+      );
+
+      if (photoPolicy.showPrompt) {
+        final choice = await _askForProofPhoto(
+          allowSkip: photoPolicy.allowSkip,
         );
 
-        // User hit back or tapped "Cancel" → do NOT complete.
-        if (choice == null) {
+        // Cancel, or a skip that this chore does not allow.
+        if (choice == null ||
+            (choice == ProofChoice.skip && photoPolicy.requirePhoto)) {
           return; // finally will still clear _busyIds
         }
 
-        // User explicitly chose to complete without photo.
         if (choice == ProofChoice.skip) {
           file = null;
         } else {
-          // camera or gallery
           final source = choice == ProofChoice.camera
               ? ImageSource.camera
               : ImageSource.gallery;
@@ -768,16 +743,22 @@ class _KidDashboardPageState extends State<KidDashboardPage>
           debugPrint('Error uploading proof photo: $e\n$st');
 
           if (!mounted) return;
+          final blocked = photoPolicy.blockCompletionWithoutPhoto;
           ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(
+            SnackBar(
               content: Text(
-                'Couldn\'t upload the photo. Completing the chore without it.',
+                blocked
+                    ? 'Couldn\'t upload the photo, so this chore wasn\'t marked done.'
+                    : 'Couldn\'t upload the photo. Completing the chore without it.',
               ),
             ),
           );
+          if (blocked) return;
         }
+      } else if (photoPolicy.blockCompletionWithoutPhoto) {
+        return;
       }
-            // Existing completion logic (status, XP, coins, streaks, etc.)
+      // Existing completion logic (status, XP, coins, streaks, etc.)
       final earned = await app.completeAssignment(a.id);
       if (!earned) {
         if (!mounted) return;
@@ -856,6 +837,54 @@ class _KidDashboardPageState extends State<KidDashboardPage>
     } finally {
       if (mounted) setState(() => _busyIds.remove(a.id));
     }
+  }
+
+  /// Camera, gallery, or — when the chore does not require a photo — skip.
+  Future<ProofChoice?> _askForProofPhoto({required bool allowSkip}) {
+    return showDialog<ProofChoice>(
+      context: context,
+      barrierDismissible: false,
+      builder: (ctx) {
+        return AlertDialog(
+          title: Text(allowSkip ? 'Add a photo?' : 'Photo required'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (!allowSkip) ...[
+                const Text(
+                  'This chore needs a photo before it can be marked done.',
+                ),
+                const SizedBox(height: 8),
+              ],
+              ListTile(
+                leading: const Icon(Icons.camera_alt),
+                title: const Text('Take photo'),
+                onTap: () => Navigator.of(ctx).pop(ProofChoice.camera),
+              ),
+              ListTile(
+                leading: const Icon(Icons.photo_library),
+                title: const Text('Choose from gallery'),
+                onTap: () => Navigator.of(ctx).pop(ProofChoice.gallery),
+              ),
+              if (allowSkip) ...[
+                const Divider(height: 16),
+                ListTile(
+                  leading: const Icon(Icons.check_circle_outline),
+                  title: const Text('Mark done without photo'),
+                  onTap: () => Navigator.of(ctx).pop(ProofChoice.skip),
+                ),
+              ],
+              const SizedBox(height: 4),
+              TextButton.icon(
+                onPressed: () => Navigator.of(ctx).pop(null),
+                icon: const Icon(Icons.close),
+                label: const Text('Cancel'),
+              ),
+            ],
+          ),
+        );
+      },
+    );
   }
 
   /// Upload the proof photo to Firebase Storage and return the download URL.

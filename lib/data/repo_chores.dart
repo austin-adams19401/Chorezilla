@@ -52,6 +52,7 @@ extension ChoreRepo on ChorezillaRepo {
     Recurrence? recurrence,
     bool? active,
     required bool requiresApproval,
+    bool requirePhoto = false,
     bool? bonusOnly,
     ChoreCategory? category,
   }) async {
@@ -70,8 +71,10 @@ extension ChoreRepo on ChorezillaRepo {
     if (recurrence != null) patch['recurrence'] = recurrence.toMap();
     if (active != null) patch['active'] = active;
     // Always written. Callers pass the editor value, including false.
-    // Omitting it left the previous flag in place when editing a chore.
+    // Omitting either flag left the previous value in place when editing.
+    // Older documents simply omit requirePhoto, which readers treat as false.
     patch['requiresApproval'] = requiresApproval;
+    patch['requirePhoto'] = requirePhoto;
     if (bonusOnly != null) patch['bonusOnly'] = bonusOnly;
     if (category != null) patch['category'] = choreCategoryToString(category);
 

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
+import 'package:chorezilla/components/proof_photo_page.dart';
 import 'package:chorezilla/state/app_state.dart';
 import 'package:chorezilla/models/assignment.dart';
 import 'package:chorezilla/models/chore.dart';
@@ -190,7 +191,7 @@ class _ApproveTabState extends State<ApproveTab> {
                                     ),
                                     const SizedBox(height: 6),
                                     GestureDetector(
-                                      onTap: () => _showProofDialog(context, a),
+                                      onTap: () => _openProofPhoto(context, a),
                                       child: ClipRRect(
                                         borderRadius: BorderRadius.circular(12),
                                         child: AspectRatio(
@@ -491,73 +492,18 @@ class _ApproveTabState extends State<ApproveTab> {
     );
   }
 
-  void _showProofDialog(BuildContext context, Assignment a) {
-    final proof = a.proof;
-    final url = proof?.photoUrl;
-    if (url == null || url.trim().isEmpty) return;
+  void _openProofPhoto(BuildContext context, Assignment a) {
+    final url = a.proof?.photoUrl?.trim();
+    if (url == null || url.isEmpty) return;
 
-    showDialog<void>(
-      context: context,
-      builder: (ctx) {
-        final theme = Theme.of(ctx);
-        final ts = theme.textTheme;
-        final cs = theme.colorScheme;
-
-        return Dialog(
-          insetPadding: const EdgeInsets.all(16),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              AspectRatio(
-                aspectRatio: 4 / 3,
-                child: ClipRRect(
-                  borderRadius: const BorderRadius.vertical(
-                    top: Radius.circular(12),
-                  ),
-                  child: Image.network(
-                    url,
-                    fit: BoxFit.cover,
-                    loadingBuilder: (context, child, loadingProgress) {
-                      if (loadingProgress == null) {
-                        return child;
-                      }
-                      return const Center(
-                        child: Padding(
-                          padding: EdgeInsets.all(16),
-                          child: CircularProgressIndicator(),
-                        ),
-                      );
-                    },
-                    errorBuilder: (_, _, _) => Container(
-                      color: cs.surfaceContainerHighest,
-                      alignment: Alignment.center,
-                      child: Text(
-                        'Could not load photo',
-                        style: ts.bodyMedium?.copyWith(
-                          color: cs.onSurfaceVariant,
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-              if (proof?.note != null && proof!.note!.trim().isNotEmpty) ...[
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
-                  child: Text('"${proof.note!.trim()}"', style: ts.bodyMedium),
-                ),
-              ],
-              Align(
-                alignment: Alignment.centerRight,
-                child: TextButton(
-                  onPressed: () => Navigator.of(ctx).pop(),
-                  child: const Text('Close'),
-                ),
-              ),
-            ],
-          ),
-        );
-      },
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        fullscreenDialog: true,
+        builder: (_) => ProofPhotoPage(
+          image: NetworkImage(url),
+          note: a.proof?.note,
+        ),
+      ),
     );
   }
 }

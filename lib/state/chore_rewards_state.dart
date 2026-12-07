@@ -52,6 +52,7 @@ extension AppStateWrites on AppState {
     required int difficulty,
     Recurrence? recurrence,
     bool requiresApproval = true,
+    bool requirePhoto = false,
     bool bonusOnly = false,
     bool isCustom = true,
     ChoreCategory category = ChoreCategory.other,
@@ -77,6 +78,7 @@ extension AppStateWrites on AppState {
       'active': true,
       'recurrence': recurrence?.toMap(),
       'requiresApproval': requiresApproval,
+      'requirePhoto': requirePhoto,
       'bonusOnly': bonusOnly,
       'isCustom': isCustom,
       'category': choreCategoryToString(category),
@@ -93,6 +95,7 @@ extension AppStateWrites on AppState {
     required int difficulty,
     Recurrence? recurrence,
     bool requiresApproval = true,
+    bool requirePhoto = false,
     bool bonusOnly = false,
     ChoreCategory category = ChoreCategory.other,
   }) async {
@@ -107,6 +110,7 @@ extension AppStateWrites on AppState {
       settings: fam.settings,
       recurrence: recurrence,
       requiresApproval: requiresApproval,
+      requirePhoto: requirePhoto,
       bonusOnly: bonusOnly,
       category: category,
     );
@@ -516,6 +520,7 @@ extension AppStateWrites on AppState {
         'xp': award.xp,
         'coinAward': award.coins,
         'requiresApproval': chore.requiresApproval,
+        'requirePhoto': chore.requirePhoto,
         'status': 'assigned',
         'due': Timestamp.fromDate(normalizedDue),
         'dayKey': dayKey,
@@ -894,6 +899,7 @@ extension AppStateWrites on AppState {
           'xp': award.xp,
           'coinAward': award.coins,
           'requiresApproval': chore.requiresApproval,
+          'requirePhoto': chore.requirePhoto,
           'status': 'assigned',
           'due': todayTs, // still useful for ordering / UI
           'dayKey': dayKey, // logical calendar day, used for idempotence
@@ -1001,15 +1007,18 @@ extension AppStateWrites on AppState {
       }
 
       final occurs = _scheduleOccursOnDate(schedule.recurrence, today);
+      // Away-week substitution only. `!occurs` is also true for home-week
+      // days outside daysOfWeek and for dates before the anchor.
+      final fallbackOccurs = alternatingWeeksFallbackOccursOnDate(
+        schedule.recurrence,
+        today,
+      );
       debugPrint(
-        'schedule ${schedule.id}: member=${schedule.memberId} type=${schedule.recurrence.type} occursToday=$occurs',
+        'schedule ${schedule.id}: member=${schedule.memberId} type=${schedule.recurrence.type} occursToday=$occurs fallbackToday=$fallbackOccurs',
       );
 
       if (!occurs) {
-        // For alternating_weeks, check whether we should assign to a fallback
-        // sibling during this kid's away week.
-        if (schedule.recurrence.type == 'alternating_weeks' &&
-            schedule.fallbackMemberId != null) {
+        if (fallbackOccurs && schedule.fallbackMemberId != null) {
           final fallbackId = schedule.fallbackMemberId!;
           final fallbackKey = '${schedule.choreId}|$fallbackId';
           if (!existingByChoreMember.containsKey(fallbackKey)) {
@@ -1040,6 +1049,7 @@ extension AppStateWrites on AppState {
                 'xp': award.xp,
                 'coinAward': award.coins,
                 'requiresApproval': chore.requiresApproval,
+                'requirePhoto': chore.requirePhoto,
                 'status': 'assigned',
                 'due': Timestamp.fromDate(today),
                 'dayKey': dayKey,
@@ -1104,6 +1114,7 @@ extension AppStateWrites on AppState {
         'xp': award.xp,
         'coinAward': award.coins,
         'requiresApproval': chore.requiresApproval,
+        'requirePhoto': chore.requirePhoto,
         'status': 'assigned',
         'due': Timestamp.fromDate(today),
         'dayKey': dayKey,

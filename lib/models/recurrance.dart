@@ -126,13 +126,27 @@ bool scheduleOccursOnDate(Recurrence r, DateTime date) {
       if (weeksDiff == null) return false;
       final isHomeWeek = weeksDiff >= 0 && weeksDiff % 2 == 0;
       if (!isHomeWeek) return false;
-      final days = r.daysOfWeek;
-      if (days != null && days.isNotEmpty) return days.contains(date.weekday);
-      return true;
+      return _alternatingDaySelected(r, date);
 
     default:
       return false;
   }
+}
+
+/// Whether an `alternating_weeks` fallback sibling should receive the chore
+/// on [date].
+///
+/// The primary kid's schedule does not occur on an away week, on home-week
+/// days outside [Recurrence.daysOfWeek], or before the anchor. Only the away
+/// week is a substitution: the same weekdays the primary kid would do on a
+/// home week. A missing start date does not substitute.
+bool alternatingWeeksFallbackOccursOnDate(Recurrence r, DateTime date) {
+  if (r.type != 'alternating_weeks') return false;
+  final weeksDiff = alternatingWeekIndex(r, date);
+  if (weeksDiff == null) return false;
+  final isOffWeek = weeksDiff >= 0 && weeksDiff % 2 == 1;
+  if (!isOffWeek) return false;
+  return _alternatingDaySelected(r, date);
 }
 
 /// Week index of [date] relative to an alternating-weeks anchor.
@@ -161,4 +175,11 @@ DateTime calendarMondayUtc(DateTime date) {
 DateTime calendarMonday(DateTime date) {
   final monday = calendarMondayUtc(date);
   return DateTime(monday.year, monday.month, monday.day);
+}
+
+/// Home-week weekday filter. An empty or missing list means every day.
+bool _alternatingDaySelected(Recurrence r, DateTime date) {
+  final days = r.daysOfWeek;
+  if (days != null && days.isNotEmpty) return days.contains(date.weekday);
+  return true;
 }

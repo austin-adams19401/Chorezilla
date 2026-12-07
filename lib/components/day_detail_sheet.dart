@@ -13,7 +13,17 @@ class DayDetailSheet extends StatefulWidget {
   final Member member;
   final DateTime date;
 
-  const DayDetailSheet({super.key, required this.member, required this.date});
+  /// Status already shown for this day. The month calendar uses the
+  /// month-range watcher; [AppState.dayStatusFor] does not, so opening the
+  /// sheet from that grid without this value selects "Auto".
+  final DayStatus? initialStatus;
+
+  const DayDetailSheet({
+    super.key,
+    required this.member,
+    required this.date,
+    this.initialStatus,
+  });
 
   @override
   State<DayDetailSheet> createState() => _DayDetailSheetState();
@@ -26,7 +36,8 @@ class _DayDetailSheetState extends State<DayDetailSheet> {
   void initState() {
     super.initState();
     final app = context.read<AppState>();
-    _status = app.dayStatusFor(widget.member.id, widget.date);
+    _status =
+        widget.initialStatus ?? app.dayStatusFor(widget.member.id, widget.date);
   }
 
   @override
