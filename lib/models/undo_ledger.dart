@@ -391,18 +391,20 @@ int coinsAfterBadgeReject({
 
 /// Coins this badge pass should add.
 ///
-/// A pass that unlocks something pays that bonus. A redo after reject unlocks
-/// nothing (the badge is already owned) and instead pays the amount reject
-/// took back, so the accepted redo is not left unpaid.
+/// New unlocks pay their bonus. A redo after reject also pays the amount
+/// reject took back, including when this pass unlocks a different badge.
+/// Those coins are not part of [newlyEarnedCoins], because the earlier badge
+/// is already owned.
 int badgeCoinsToGrant({
   required int newlyEarnedCoins,
   required Object? existingLedger,
 }) {
-  if (newlyEarnedCoins > 0) return newlyEarnedCoins;
+  var restored = 0;
   if (existingLedger is Map && existingLedger['badgeCoinsReversed'] == true) {
-    return _nonNeg(existingLedger['badgeCoins']);
+    restored = _nonNeg(existingLedger['badgeCoins']);
   }
-  return 0;
+  final earned = newlyEarnedCoins < 0 ? 0 : newlyEarnedCoins;
+  return earned + restored;
 }
 
 bool _sameInt(Object? memberValue, Object? wrote) {

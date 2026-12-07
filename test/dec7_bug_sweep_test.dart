@@ -154,7 +154,7 @@ void main() {
       );
       expect(
         badgeCoinsToGrant(newlyEarnedCoins: 5, existingLedger: ledger),
-        5,
+        8,
       );
       expect(
         badgeCoinsToGrant(

@@ -45,13 +45,14 @@ extension BadgeStateAuth on AppState {
         dt != null && !dt.isBefore(dayStart) && dt.isBefore(dayEnd);
 
     final assigned = _kidAssigned[memberId] ?? const <Assignment>[];
+    final pending = _kidPending[memberId] ?? const <Assignment>[];
     final completedToday = (_kidCompleted[memberId] ?? const <Assignment>[])
         .where((a) => isToday(a.completedAt ?? a.approvedAt))
         .toList();
 
     final seen = <String>{};
     final all = <Assignment>[];
-    for (final a in [...assigned, ...completedToday]) {
+    for (final a in [...assigned, ...pending, ...completedToday]) {
       if (seen.add(a.id)) all.add(a);
     }
     return all;
@@ -166,10 +167,15 @@ extension BadgeStateAuth on AppState {
 
     // ── Streak badges ─────────────────────────────────────────────────────────
     // Same rule as the streak write: pending photo-proof does not finish the
-    // day. The loaded streak is still the previous one until that write shows
-    // up, so a real completion is counted here.
-    final streakDayDone = requiredToday.isNotEmpty &&
-        requiredToday.every(
+    // day. The chore just submitted is often already gone from the local
+    // assigned list and not yet in the completed cache, so it is added back
+    // here. A real completion counts immediately; a pending proof does not.
+    final streakById = <String, Assignment>{
+      for (final a in requiredToday) a.id: a,
+      if (!completedAssignment.bonus) completedAssignment.id: completedAssignment,
+    };
+    final streakDayDone = streakById.isNotEmpty &&
+        streakById.values.every(
           (a) => countsTowardStoredStreak(
             isCurrentCompletion: a.id == completedAssignment.id,
             requiresApproval: a.id == completedAssignment.id
