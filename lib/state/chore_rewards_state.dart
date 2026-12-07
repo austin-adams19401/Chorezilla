@@ -987,15 +987,18 @@ extension AppStateWrites on AppState {
       }
 
       final occurs = _scheduleOccursOnDate(schedule.recurrence, today);
+      // Away-week substitution only. `!occurs` is also true for home-week
+      // days outside daysOfWeek and for dates before the anchor.
+      final fallbackOccurs = alternatingWeeksFallbackOccursOnDate(
+        schedule.recurrence,
+        today,
+      );
       debugPrint(
-        'schedule ${schedule.id}: member=${schedule.memberId} type=${schedule.recurrence.type} occursToday=$occurs',
+        'schedule ${schedule.id}: member=${schedule.memberId} type=${schedule.recurrence.type} occursToday=$occurs fallbackToday=$fallbackOccurs',
       );
 
       if (!occurs) {
-        // For alternating_weeks, check whether we should assign to a fallback
-        // sibling during this kid's away week.
-        if (schedule.recurrence.type == 'alternating_weeks' &&
-            schedule.fallbackMemberId != null) {
+        if (fallbackOccurs && schedule.fallbackMemberId != null) {
           final fallbackId = schedule.fallbackMemberId!;
           final fallbackKey = '${schedule.choreId}|$fallbackId';
           if (!existingByChoreMember.containsKey(fallbackKey)) {
