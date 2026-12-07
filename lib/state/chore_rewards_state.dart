@@ -52,6 +52,7 @@ extension AppStateWrites on AppState {
     required int difficulty,
     Recurrence? recurrence,
     bool requiresApproval = true,
+    bool requirePhoto = false,
     bool bonusOnly = false,
     bool isCustom = true,
     ChoreCategory category = ChoreCategory.other,
@@ -77,6 +78,7 @@ extension AppStateWrites on AppState {
       'active': true,
       'recurrence': recurrence?.toMap(),
       'requiresApproval': requiresApproval,
+      'requirePhoto': requirePhoto,
       'bonusOnly': bonusOnly,
       'isCustom': isCustom,
       'category': choreCategoryToString(category),
@@ -93,6 +95,7 @@ extension AppStateWrites on AppState {
     required int difficulty,
     Recurrence? recurrence,
     bool requiresApproval = true,
+    bool requirePhoto = false,
     bool bonusOnly = false,
     ChoreCategory category = ChoreCategory.other,
   }) async {
@@ -107,6 +110,7 @@ extension AppStateWrites on AppState {
       settings: fam.settings,
       recurrence: recurrence,
       requiresApproval: requiresApproval,
+      requirePhoto: requirePhoto,
       bonusOnly: bonusOnly,
       category: category,
     );
@@ -512,6 +516,7 @@ extension AppStateWrites on AppState {
         'xp': award.xp,
         'coinAward': award.coins,
         'requiresApproval': chore.requiresApproval,
+        'requirePhoto': chore.requirePhoto,
         'status': 'assigned',
         'due': Timestamp.fromDate(normalizedDue),
         'dayKey': dayKey,
@@ -874,6 +879,7 @@ extension AppStateWrites on AppState {
           'xp': award.xp,
           'coinAward': award.coins,
           'requiresApproval': chore.requiresApproval,
+          'requirePhoto': chore.requirePhoto,
           'status': 'assigned',
           'due': todayTs, // still useful for ordering / UI
           'dayKey': dayKey, // logical calendar day, used for idempotence
@@ -1016,6 +1022,7 @@ extension AppStateWrites on AppState {
                 'xp': award.xp,
                 'coinAward': award.coins,
                 'requiresApproval': chore.requiresApproval,
+                'requirePhoto': chore.requirePhoto,
                 'status': 'assigned',
                 'due': Timestamp.fromDate(today),
                 'dayKey': dayKey,
@@ -1071,6 +1078,7 @@ extension AppStateWrites on AppState {
         'xp': award.xp,
         'coinAward': award.coins,
         'requiresApproval': chore.requiresApproval,
+        'requirePhoto': chore.requirePhoto,
         'status': 'assigned',
         'due': Timestamp.fromDate(today),
         'dayKey': dayKey,

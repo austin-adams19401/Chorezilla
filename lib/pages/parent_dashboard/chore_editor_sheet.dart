@@ -29,6 +29,7 @@ class _ChoreEditorSheetState extends State<ChoreEditorSheet> {
   String? _timeOfDay;
   bool _busy = false;
   bool _requiresApproval = false;
+  bool _requirePhoto = false;
   bool _bonusOnly = false;
   ChoreCategory _category = ChoreCategory.other;
 
@@ -47,6 +48,7 @@ class _ChoreEditorSheetState extends State<ChoreEditorSheet> {
         ..addAll(c.recurrence?.daysOfWeek ?? const []);
       _timeOfDay = c.recurrence?.timeOfDay;
       _requiresApproval = c.requiresApproval;
+      _requirePhoto = c.requirePhoto;
       _bonusOnly = c.bonusOnly;
       _category = c.category;
     }
@@ -349,6 +351,24 @@ class _ChoreEditorSheetState extends State<ChoreEditorSheet> {
                             contentPadding: const EdgeInsets.symmetric(
                               horizontal: 16,
                             ),
+                            title: const Text('Require photo'),
+                            subtitle: const Text(
+                              'Kids must attach a photo before this chore can be marked done.',
+                            ),
+                            value: _requirePhoto,
+                            onChanged: (v) =>
+                                setState(() => _requirePhoto = v),
+                          ),
+                          Divider(
+                            height: 1,
+                            indent: 16,
+                            endIndent: 16,
+                            color: cs.outlineVariant,
+                          ),
+                          SwitchListTile(
+                            contentPadding: const EdgeInsets.symmetric(
+                              horizontal: 16,
+                            ),
                             title: const Text('Bonus / extra chore'),
                             subtitle: const Text(
                               'Kids can pick this up for extra XP and coins.',
@@ -473,6 +493,7 @@ class _ChoreEditorSheetState extends State<ChoreEditorSheet> {
           difficulty: _difficulty,
           recurrence: rec,
           requiresApproval: _requiresApproval,
+          requirePhoto: _requirePhoto,
           bonusOnly: _bonusOnly,
           isCustom: !_titleMatchesDefault(title),
           category: _category,
@@ -486,6 +507,7 @@ class _ChoreEditorSheetState extends State<ChoreEditorSheet> {
           difficulty: _difficulty,
           recurrence: rec,
           requiresApproval: _requiresApproval,
+          requirePhoto: _requirePhoto,
           bonusOnly: _bonusOnly,
           category: _category,
         );
@@ -534,6 +556,10 @@ class _ChoreEditorSheetState extends State<ChoreEditorSheet> {
             ),
             Text(
               '• "Requires parent approval" sends completed chores to the Approve tab before coins/XP are awarded.',
+              style: ts.bodySmall?.copyWith(color: cs.onSurfaceVariant),
+            ),
+            Text(
+              '• "Require photo" stops a kid from marking the chore done until they attach a picture. That picture shows on the Approve tab when the chore also requires parent approval.',
               style: ts.bodySmall?.copyWith(color: cs.onSurfaceVariant),
             ),
             Text(
