@@ -122,7 +122,7 @@ bool scheduleOccursOnDate(Recurrence r, DateTime date) {
       return startDay == thisDay;
 
     case 'alternating_weeks':
-      final weeksDiff = _alternatingWeekIndex(r, date);
+      final weeksDiff = alternatingWeekIndex(r, date);
       if (weeksDiff == null) return false;
       final isHomeWeek = weeksDiff >= 0 && weeksDiff % 2 == 0;
       if (!isHomeWeek) return false;
@@ -142,30 +142,39 @@ bool scheduleOccursOnDate(Recurrence r, DateTime date) {
 /// home week. A missing start date does not substitute.
 bool alternatingWeeksFallbackOccursOnDate(Recurrence r, DateTime date) {
   if (r.type != 'alternating_weeks') return false;
-  final weeksDiff = _alternatingWeekIndex(r, date);
+  final weeksDiff = alternatingWeekIndex(r, date);
   if (weeksDiff == null) return false;
   final isOffWeek = weeksDiff >= 0 && weeksDiff % 2 == 1;
   if (!isOffWeek) return false;
   return _alternatingDaySelected(r, date);
 }
 
-/// Week index of [date] relative to the alternating-weeks anchor.
+/// Week index of [date] relative to an alternating-weeks anchor.
 ///
 /// 0 is the anchor's home week. Odd indexes at or after the anchor are away
 /// weeks. Null when [r] has no start date. Weeks before the anchor are negative.
-int? _alternatingWeekIndex(Recurrence r, DateTime date) {
+///
+/// Parity uses calendar dates in UTC. Subtracting a [Duration] of 24-hour days
+/// and then taking [DateTime.difference] in local time loses an hour across
+/// the spring daylight-saving change, so a 7-day span becomes 6 and the away
+/// week is treated as a home week until the fall change.
+int? alternatingWeekIndex(Recurrence r, DateTime date) {
   final start = r.startDate;
   if (start == null) return null;
-  // Normalise both dates to Monday of their respective weeks.
-  final startMonday = start.subtract(Duration(days: start.weekday - 1));
-  final thisMonday = date.subtract(Duration(days: date.weekday - 1));
-  final anchorDay = DateTime(
-    startMonday.year,
-    startMonday.month,
-    startMonday.day,
-  );
-  final thisDay = DateTime(thisMonday.year, thisMonday.month, thisMonday.day);
-  return thisDay.difference(anchorDay).inDays ~/ 7;
+  final days = calendarMondayUtc(date).difference(calendarMondayUtc(start)).inDays;
+  return days ~/ 7;
+}
+
+/// Monday of the calendar week containing [date], as a UTC date-only value.
+DateTime calendarMondayUtc(DateTime date) {
+  final day = DateTime.utc(date.year, date.month, date.day);
+  return DateTime.utc(day.year, day.month, day.day - (day.weekday - 1));
+}
+
+/// Monday of the calendar week containing [date], as a local date-only value.
+DateTime calendarMonday(DateTime date) {
+  final monday = calendarMondayUtc(date);
+  return DateTime(monday.year, monday.month, monday.day);
 }
 
 /// Home-week weekday filter. An empty or missing list means every day.

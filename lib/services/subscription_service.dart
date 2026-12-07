@@ -81,7 +81,9 @@ class SubscriptionService {
     if (isPremium(family)) return true;
     if (!chore.isCustom) return true;
 
-    final customChores = allChores.where((c) => c.isCustom).toList()
+    // Hidden chores do not take a usable slot. They still count toward the
+    // create cap, which includes every custom chore the server counts.
+    final customChores = allChores.where((c) => c.isCustom && c.active).toList()
       ..sort((a, b) {
         final aDate = a.createdAt ?? DateTime(2100);
         final bDate = b.createdAt ?? DateTime(2100);
@@ -102,7 +104,9 @@ class SubscriptionService {
     if (isPremium(family)) return true;
     if (!reward.isCustom) return true;
 
-    final customRewards = allRewards.where((r) => r.isCustom).toList()
+    // Hidden rewards do not take a usable slot. They still count toward the
+    // create cap, which includes every custom reward the server counts.
+    final customRewards = allRewards.where((r) => r.isCustom && r.active).toList()
       ..sort((a, b) {
         final aDate = a.createdAt ?? DateTime(2100);
         final bDate = b.createdAt ?? DateTime(2100);

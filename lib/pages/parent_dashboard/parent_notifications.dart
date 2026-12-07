@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:chorezilla/models/common.dart';
 import 'package:chorezilla/models/member.dart'; // 👈 add this
 import 'package:cloud_firestore/cloud_firestore.dart';
@@ -19,6 +21,13 @@ class _ParentNotificationRegistrarState
     extends State<ParentNotificationRegistrar> {
   bool _initialized = false;
   bool _registering = false;
+  StreamSubscription<String>? _tokenRefreshSub;
+
+  @override
+  void dispose() {
+    _tokenRefreshSub?.cancel();
+    super.dispose();
+  }
 
   @override
   void didChangeDependencies() {
@@ -106,18 +115,22 @@ class _ParentNotificationRegistrarState
     final token = await messaging.getToken();
     debugPrint('ParentNotificationRegistrar: token=$token');
 
-    if (token == null) return;
+    if (token == null || !mounted) return;
 
     // Save token on this parent member document
     await app.updateMember(member.id, {
       'fcmTokens': FieldValue.arrayUnion([token]),
     });
+    if (!mounted) return;
     debugPrint(
       'ParentNotificationRegistrar: token saved to member ${member.id}.',
     );
 
-    // Listen for token refresh
-    FirebaseMessaging.instance.onTokenRefresh.listen((newToken) async {
+    // Listen for token refresh. Cancel any previous listen so a rebuild
+    // does not stack handlers that keep writing tokens after dispose.
+    await _tokenRefreshSub?.cancel();
+    if (!mounted) return;
+    _tokenRefreshSub = FirebaseMessaging.instance.onTokenRefresh.listen((newToken) async {
       debugPrint('ParentNotificationRegistrar: token refreshed=$newToken');
       await app.updateMember(member.id, {
         'fcmTokens': FieldValue.arrayUnion([newToken]),

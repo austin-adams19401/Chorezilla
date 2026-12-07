@@ -1,6 +1,7 @@
 // lib/pages/parent_dashboard/parent_rewards_page.dart
 import 'package:chorezilla/components/premium_upgrade_sheet.dart';
 import 'package:chorezilla/constants/default_rewards.dart';
+import 'package:chorezilla/logic/free_tier_counts.dart';
 import 'package:chorezilla/models/common.dart';
 import 'package:chorezilla/services/subscription_service.dart';
 import 'package:flutter/material.dart';
@@ -1546,7 +1547,7 @@ class _RewardEditorSheetState extends State<_RewardEditorSheet> {
     // Gate: check custom reward limit for new rewards
     if (widget.existing == null) {
       final app = context.read<AppState>();
-      final customRewardCount = app.rewards.where((r) => r.isCustom).length;
+      final customRewardCount = freeTierCustomRewardCount(app.rewards);
       if (!SubscriptionService.canAddCustomReward(app.family, customRewardCount)) {
         if (!mounted) return;
         await showPremiumUpgradeSheet(

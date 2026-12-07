@@ -70,8 +70,10 @@ extension ChoreRepo on ChorezillaRepo {
     }
     if (recurrence != null) patch['recurrence'] = recurrence.toMap();
     if (active != null) patch['active'] = active;
-    // Always written so turning the toggle off clears a previous true.
-    // Older documents simply omit the key, which readers treat as false.
+    // Always written. Callers pass the editor value, including false.
+    // Omitting either flag left the previous value in place when editing.
+    // Older documents simply omit requirePhoto, which readers treat as false.
+    patch['requiresApproval'] = requiresApproval;
     patch['requirePhoto'] = requirePhoto;
     if (bonusOnly != null) patch['bonusOnly'] = bonusOnly;
     if (category != null) patch['category'] = choreCategoryToString(category);

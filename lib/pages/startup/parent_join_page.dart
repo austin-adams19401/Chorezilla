@@ -46,6 +46,7 @@ class _ParentJoinPageState extends State<ParentJoinPage> {
     });
     try {
       final preview = await BackendFunctions.previewJoinCode(_code.text);
+      if (!mounted) return;
       if (preview.familyId.isEmpty) {
         setState(() { _error = 'Invalid or expired code'; });
         return;
@@ -62,9 +63,10 @@ class _ParentJoinPageState extends State<ParentJoinPage> {
         _codeKind = preview.kind;
       });
     } catch (e) {
+      if (!mounted) return;
       setState(() { _error = e.toString(); });
     } finally {
-      setState(() { _busy = false; });
+      if (mounted) setState(() { _busy = false; });
     }
   }
 
@@ -104,6 +106,7 @@ class _ParentJoinPageState extends State<ParentJoinPage> {
       // Go back to the root; AuthGate will now show the new family's dashboard
       Navigator.of(context).popUntil((route) => route.isFirst);
     } catch (e) {
+      if (!mounted) return;
       setState(() { _error = e.toString(); });
     } finally {
       if (mounted) setState(() { _busy = false; });

@@ -138,9 +138,11 @@ class _PaywallScreenState extends State<PaywallScreen> {
     } on PlatformException catch (e) {
       final code = PurchasesErrorHelper.getErrorCode(e);
       if (code != PurchasesErrorCode.purchaseCancelledError) {
+        if (!mounted) return;
         setState(() => _error = e.message ?? 'Purchase could not be completed.');
       }
     } catch (e) {
+      if (!mounted) return;
       setState(() => _error = e.toString());
     } finally {
       if (mounted) setState(() => _purchasing = false);

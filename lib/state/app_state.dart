@@ -2,6 +2,7 @@ library;
 
 // lib/state/app_state.dart
 import 'dart:async';
+import 'package:chorezilla/logic/streak_badges.dart';
 import 'package:chorezilla/models/award.dart';
 import 'package:chorezilla/models/undo_ledger.dart';
 import 'package:chorezilla/models/chore_member_schedule.dart';

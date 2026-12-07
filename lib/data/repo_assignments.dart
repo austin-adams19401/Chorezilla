@@ -332,7 +332,14 @@ Future<List<String>> assignChoreToMembers(
     await batch.commit();
   }
 
-Future<void> completeAssignment(
+/// Completes [assignmentId].
+///
+/// Returns false when nothing was earned: the chore was already finished, or
+/// the kid is away on the due date. Away days are marked completed with no
+/// XP, coins, streak, or chore count so the row leaves the to-do list and a
+/// later undo does not take rewards that were never given. Kids can update
+/// assignments but cannot delete them, so the row stays with a zero grant.
+Future<bool> completeAssignment(
     String familyId,
     String assignmentId, {
     String? note,
@@ -340,7 +347,7 @@ Future<void> completeAssignment(
     final db = firebaseDB;
     final assignRef = assignmentsColl(db, familyId).doc(assignmentId);
 
-    await db.runTransaction((tx) async {
+    return db.runTransaction<bool>((tx) async {
       final snap = await tx.get(assignRef);
       if (!snap.exists) {
         throw Exception('Assignment not found');
@@ -361,12 +368,34 @@ Future<void> completeAssignment(
 
       // If it's already pending or completed, do nothing.
       if (status == 'pending' || status == 'completed') {
-        return;
+        return false;
       }
 
       // Read member before any writes (Firestore transaction rule).
       final memberRef = membersColl(db, familyId).doc(memberId);
       final memSnap = await tx.get(memberRef);
+      final memData =
+          memSnap.exists
+              ? (memSnap.data() as Map<String, dynamic>)
+              : <String, dynamic>{};
+
+      final dueRaw = data['due'];
+      final dueDate = dueRaw is Timestamp ? dueRaw.toDate() : DateTime.now();
+      if (memberRecordIsAwayOn(memData, dueDate)) {
+        // Excused. Zero the stored award so undo cannot claw back coins or
+        // XP the kid never received, and record an empty ledger.
+        tx.update(assignRef, {
+          'status': 'completed',
+          'completedAt': FieldValue.serverTimestamp(),
+          'xp': 0,
+          'coinAward': 0,
+          'undoLedger': freshUndoLedger(
+            totalChoresCompleted: 0,
+            streak: const {'applied': false},
+          ),
+        });
+        return false;
+      }
 
       final now = FieldValue.serverTimestamp();
       final updates = <String, dynamic>{'completedAt': now};
@@ -384,16 +413,11 @@ Future<void> completeAssignment(
         updates['status'] = 'pending';
         updates['badgeGrantSeq'] = DateTime.now().microsecondsSinceEpoch;
         tx.update(assignRef, updates);
-        return;
+        return true;
       }
 
       updates['status'] = 'completed';
       updates['badgeGrantSeq'] = DateTime.now().microsecondsSinceEpoch;
-
-      final memData =
-          memSnap.exists
-              ? (memSnap.data() as Map<String, dynamic>)
-              : <String, dynamic>{};
 
       final String? dayKey = data['dayKey'] as String?;
       final bool allDone =
@@ -425,6 +449,7 @@ Future<void> completeAssignment(
         'totalChoresCompleted': FieldValue.increment(1),
         ...streakFields,
       });
+      return true;
     });
   }
 
@@ -624,6 +649,16 @@ Future<void> undoAssignmentCompletion(
         throw Exception('Only pending assignments can be rejected');
       }
 
+      final raw = asnSnap.data() as Map<String, dynamic>? ?? {};
+      final memberRef = membersColl(firebaseDB, familyId).doc(asn.memberId);
+      final memSnap = await tx.get(memberRef);
+      final memData = memSnap.data() as Map<String, dynamic>? ?? {};
+      final coinsAfterReject = coinsAfterBadgeReject(
+        currentCoins: (memData['coins'] as num?)?.toInt() ?? 0,
+        ledger: raw['undoLedger'],
+      );
+      final coinsBefore = (memData['coins'] as num?)?.toInt() ?? 0;
+
       // Parents may delete events. Releasing the claim here lets another kid
       // pick the bonus up again. A claim for a different assignment is left
       // alone so a retry cannot clear a newer winner.
@@ -650,7 +685,16 @@ Future<void> undoAssignmentCompletion(
         }
       }
 
-      tx.update(asnRef, {'status': 'rejected'});
+      tx.update(asnRef, {
+        'status': 'rejected',
+        'undoLedger': mergeUndoLedger(raw['undoLedger'], {
+          'v': 1,
+          'badgeCoinsReversed': true,
+        }),
+      });
+      if (memSnap.exists && coinsAfterReject != coinsBefore) {
+        tx.update(memberRef, {'coins': coinsAfterReject});
+      }
       if (claimToRelease != null) tx.delete(claimToRelease);
       final evRef = eventsColl(firebaseDB, familyId).doc();
       tx.set(evRef, {
@@ -661,6 +705,43 @@ Future<void> undoAssignmentCompletion(
         'createdAt': FieldValue.serverTimestamp(),
       });
     });
+  }
+
+  /// Removes today's still-open chores for a kid who was just marked away.
+  ///
+  /// Only `assigned` rows are deleted. A chore the kid already submitted stays
+  /// so a parent can approve work that was actually done. Pending and
+  /// completed rows are unchanged. Parents are allowed to delete assignments;
+  /// this runs from Set away, which is a parent action.
+  Future<void> deleteAssignedChoresForMemberOnDate(
+    String familyId, {
+    required String memberId,
+    required DateTime date,
+  }) async {
+    final day = DateTime(date.year, date.month, date.day);
+    final next = DateTime(day.year, day.month, day.day + 1);
+    final dayKey = _dayKeyFor(day);
+    final snap = await assignmentsColl(firebaseDB, familyId)
+        .where('due', isGreaterThanOrEqualTo: Timestamp.fromDate(day))
+        .where('due', isLessThan: Timestamp.fromDate(next))
+        .get();
+    if (snap.docs.isEmpty) return;
+
+    final batch = firebaseDB.batch();
+    var deleting = 0;
+    for (final doc in snap.docs) {
+      final data = doc.data() as Map<String, dynamic>? ?? {};
+      if (data['memberId'] != memberId) continue;
+      final status = (data['status'] as String?) ?? 'assigned';
+      if (status != 'assigned') continue;
+      final storedDay = data['dayKey'] as String?;
+      if (storedDay != null && storedDay.isNotEmpty && storedDay != dayKey) {
+        continue;
+      }
+      batch.delete(doc.reference);
+      deleting++;
+    }
+    if (deleting > 0) await batch.commit();
   }
 
   /// Returns true if every non-bonus assignment for [memberId] on [dayKey]
