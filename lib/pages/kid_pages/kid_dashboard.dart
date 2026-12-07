@@ -894,8 +894,6 @@ class _KidDashboardPageState extends State<KidDashboardPage>
     if (currentLevel > baseline) {
       _lastSeenLevel = currentLevel;
       final crossed = levelsCrossed(fromLevel: baseline, toLevel: currentLevel);
-      final owned = [...member.ownedCosmetics];
-      final anims = [...member.unlockedAnimations];
 
       WidgetsBinding.instance.addPostFrameCallback((_) async {
         if (!mounted) return;
@@ -904,12 +902,7 @@ class _KidDashboardPageState extends State<KidDashboardPage>
           final shown = level == currentLevel
               ? info
               : levelInfoForXp(xpForLevel(level));
-          await _triggerLevelUpCelebration(
-            member,
-            shown,
-            ownedScratch: owned,
-            animScratch: anims,
-          );
+          await _triggerLevelUpCelebration(member, shown);
         }
       });
     } else if (currentLevel < baseline) {
@@ -925,8 +918,6 @@ class _KidDashboardPageState extends State<KidDashboardPage>
     Member member,
     LevelInfo info, {
     bool simulate = false,
-    List<String>? ownedScratch,
-    List<String>? animScratch,
   }) async {
     if (!mounted) return;
     if (_celebrationActive) return;
@@ -947,16 +938,17 @@ class _KidDashboardPageState extends State<KidDashboardPage>
     final lvlTitle = titleForLevel(info.level);
     CosmeticItem? grantedCosmetic;
 
+    try {
     if (!simulate) {
       await app.updateMember(member.id, {'level': info.level});
 
-      // Award the level title (titles are the only cosmetics clients may add).
-      // Scratch lists keep every level crossed in one jump. Writing only the
-      // original member list would drop the title granted a level earlier.
-      final owned = ownedScratch ?? [...member.ownedCosmetics];
-      if (lvlTitle != null && !owned.contains(lvlTitle.id)) {
-        owned.add(lvlTitle.id);
-        await app.updateMember(member.id, {'ownedCosmetics': owned});
+      // Titles are the only cosmetics the client may add. arrayUnion adds
+      // this level's title without replacing the list, so a server-granted
+      // cosmetic or an earlier level in this jump is not dropped.
+      if (lvlTitle != null && !member.ownedCosmetics.contains(lvlTitle.id)) {
+        await app.updateMember(member.id, {
+          'ownedCosmetics': FieldValue.arrayUnion([lvlTitle.id]),
+        });
       }
 
       // Paid cosmetics are granted by the server so the client cannot pick them.
@@ -975,13 +967,13 @@ class _KidDashboardPageState extends State<KidDashboardPage>
 
       // Unlock a Zilla animation for premium families at this level.
       final animUnlock = ZillaAnimations.unlockForLevel(info.level);
-      final anims = animScratch ?? [...member.unlockedAnimations];
       if (animUnlock != null &&
           (app.family?.isPremium ?? false) &&
-          !anims.contains(animUnlock)) {
+          !member.unlockedAnimations.contains(animUnlock)) {
         try {
-          anims.add(animUnlock);
-          app.updateMember(member.id, {'unlockedAnimations': anims});
+          await app.updateMember(member.id, {
+            'unlockedAnimations': FieldValue.arrayUnion([animUnlock]),
+          });
         } catch (_) {
           // ignore
         }
@@ -1201,14 +1193,17 @@ class _KidDashboardPageState extends State<KidDashboardPage>
       },
     );
 
-    if (!mounted) return;
-
-    // 3) STOP CONFETTI AFTER DIALOG CLOSES
-    setState(() {
-      _showConfetti = false;
-    });
-    _confettiController.stop();
-    _celebrationActive = false;
+    } finally {
+      // Clear even when this level returns early, so the next level in a
+      // jump is not skipped.
+      _celebrationActive = false;
+      _confettiController.stop();
+      if (mounted) {
+        setState(() {
+          _showConfetti = false;
+        });
+      }
+    }
   }
 
   // ---- Helpers --------------------------------------------------------------

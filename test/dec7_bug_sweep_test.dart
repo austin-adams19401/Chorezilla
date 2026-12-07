@@ -249,6 +249,41 @@ void main() {
         1,
       );
     });
+
+    test('pending photo-proof does not count as the streak completion', () {
+      expect(
+        countsTowardStoredStreak(
+          isCurrentCompletion: true,
+          requiresApproval: true,
+          isCompleted: false,
+        ),
+        isFalse,
+      );
+      expect(
+        countsTowardStoredStreak(
+          isCurrentCompletion: true,
+          requiresApproval: false,
+          isCompleted: false,
+        ),
+        isTrue,
+      );
+      expect(
+        countsTowardStoredStreak(
+          isCurrentCompletion: false,
+          requiresApproval: true,
+          isCompleted: false,
+        ),
+        isFalse,
+      );
+      expect(
+        countsTowardStoredStreak(
+          isCurrentCompletion: false,
+          requiresApproval: false,
+          isCompleted: true,
+        ),
+        isTrue,
+      );
+    });
   });
 
   group('alternating weeks across daylight saving', () {

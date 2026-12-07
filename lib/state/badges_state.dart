@@ -165,13 +165,24 @@ extension BadgeStateAuth on AppState {
     }
 
     // ── Streak badges ─────────────────────────────────────────────────────────
-    // Include this completion. The loaded streak is still the previous one
-    // until the streak write shows up in the member stream.
+    // Same rule as the streak write: pending photo-proof does not finish the
+    // day. The loaded streak is still the previous one until that write shows
+    // up, so a real completion is counted here.
+    final streakDayDone = requiredToday.isNotEmpty &&
+        requiredToday.every(
+          (a) => countsTowardStoredStreak(
+            isCurrentCompletion: a.id == completedAssignment.id,
+            requiresApproval: a.id == completedAssignment.id
+                ? completedAssignment.requiresApproval
+                : a.requiresApproval,
+            isCompleted: a.status == AssignmentStatus.completed,
+          ),
+        );
     final streak = streakAfterThisCompletion(
       currentStreak: member.currentStreak,
       lastActiveDate: member.lastActiveDate,
       today: todayDate,
-      allRequiredDone: allRequiredDone,
+      allRequiredDone: streakDayDone,
     );
     maybeUnlock('streak_1', streak >= 1);
     maybeUnlock('streak_3', streak >= 3);
