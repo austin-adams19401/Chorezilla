@@ -69,6 +69,9 @@ extension ChoreRepo on ChorezillaRepo {
     }
     if (recurrence != null) patch['recurrence'] = recurrence.toMap();
     if (active != null) patch['active'] = active;
+    // Always written. Callers pass the editor value, including false.
+    // Omitting it left the previous flag in place when editing a chore.
+    patch['requiresApproval'] = requiresApproval;
     if (bonusOnly != null) patch['bonusOnly'] = bonusOnly;
     if (category != null) patch['category'] = choreCategoryToString(category);
 

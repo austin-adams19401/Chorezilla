@@ -317,9 +317,9 @@ class _KidDashboardPageState extends State<KidDashboardPage>
 
       // 🔹 BONUS CHORES: which bonus chores are still available for this kid today?
       final allChores = app.chores;
-      final allBonusChores = allChores.where(
-    (c) => c.active && (c.bonusOnly == true),
-  );
+      final allBonusChores = member.isAwayOnDate(DateTime.now())
+          ? const Iterable<Chore>.empty()
+          : allChores.where((c) => c.active && (c.bonusOnly == true));
 
   // Chores this kid already has today. A rejected bonus can be claimed again.
   final takenChoreIds = allForKid
@@ -778,7 +778,20 @@ class _KidDashboardPageState extends State<KidDashboardPage>
         }
       }
             // Existing completion logic (status, XP, coins, streaks, etc.)
-      await app.completeAssignment(a.id);
+      final earned = await app.completeAssignment(a.id);
+      if (!earned) {
+        if (!mounted) return;
+        if (app.members
+            .where((m) => m.id == a.memberId)
+            .any((m) => m.isAwayOnDate(a.due ?? DateTime.now()))) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(
+              content: Text('Chores are excused while you\'re away.'),
+            ),
+          );
+        }
+        return;
+      }
 
       // Track Silent Ninja progress (required chores only).
       bool silentNinja = false;
@@ -880,11 +893,29 @@ class _KidDashboardPageState extends State<KidDashboardPage>
 
     if (currentLevel > baseline) {
       _lastSeenLevel = currentLevel;
+      final crossed = levelsCrossed(fromLevel: baseline, toLevel: currentLevel);
+      final owned = [...member.ownedCosmetics];
+      final anims = [...member.unlockedAnimations];
 
-      WidgetsBinding.instance.addPostFrameCallback((_) {
+      WidgetsBinding.instance.addPostFrameCallback((_) async {
         if (!mounted) return;
-        _triggerLevelUpCelebration(member, info);
+        for (final level in crossed) {
+          if (!mounted) return;
+          final shown = level == currentLevel
+              ? info
+              : levelInfoForXp(xpForLevel(level));
+          await _triggerLevelUpCelebration(
+            member,
+            shown,
+            ownedScratch: owned,
+            animScratch: anims,
+          );
+        }
       });
+    } else if (currentLevel < baseline) {
+      // Undo lowered XP. Remember the lower level so the next climb
+      // celebrates again, including a level that was already celebrated.
+      _lastSeenLevel = currentLevel;
     } else {
       _lastSeenLevel = baseline;
     }
@@ -894,6 +925,8 @@ class _KidDashboardPageState extends State<KidDashboardPage>
     Member member,
     LevelInfo info, {
     bool simulate = false,
+    List<String>? ownedScratch,
+    List<String>? animScratch,
   }) async {
     if (!mounted) return;
     if (_celebrationActive) return;
@@ -918,10 +951,12 @@ class _KidDashboardPageState extends State<KidDashboardPage>
       await app.updateMember(member.id, {'level': info.level});
 
       // Award the level title (titles are the only cosmetics clients may add).
-      if (lvlTitle != null &&
-          !member.ownedCosmetics.contains(lvlTitle.id)) {
-        final updatedOwned = [...member.ownedCosmetics, lvlTitle.id];
-        await app.updateMember(member.id, {'ownedCosmetics': updatedOwned});
+      // Scratch lists keep every level crossed in one jump. Writing only the
+      // original member list would drop the title granted a level earlier.
+      final owned = ownedScratch ?? [...member.ownedCosmetics];
+      if (lvlTitle != null && !owned.contains(lvlTitle.id)) {
+        owned.add(lvlTitle.id);
+        await app.updateMember(member.id, {'ownedCosmetics': owned});
       }
 
       // Paid cosmetics are granted by the server so the client cannot pick them.
@@ -940,13 +975,13 @@ class _KidDashboardPageState extends State<KidDashboardPage>
 
       // Unlock a Zilla animation for premium families at this level.
       final animUnlock = ZillaAnimations.unlockForLevel(info.level);
+      final anims = animScratch ?? [...member.unlockedAnimations];
       if (animUnlock != null &&
           (app.family?.isPremium ?? false) &&
-          !member.unlockedAnimations.contains(animUnlock)) {
+          !anims.contains(animUnlock)) {
         try {
-          final updated = List<String>.from(member.unlockedAnimations)
-            ..add(animUnlock);
-          app.updateMember(member.id, {'unlockedAnimations': updated});
+          anims.add(animUnlock);
+          app.updateMember(member.id, {'unlockedAnimations': anims});
         } catch (_) {
           // ignore
         }

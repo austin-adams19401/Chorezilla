@@ -165,7 +165,14 @@ extension BadgeStateAuth on AppState {
     }
 
     // ── Streak badges ─────────────────────────────────────────────────────────
-    final streak = member.currentStreak;
+    // Include this completion. The loaded streak is still the previous one
+    // until the streak write shows up in the member stream.
+    final streak = streakAfterThisCompletion(
+      currentStreak: member.currentStreak,
+      lastActiveDate: member.lastActiveDate,
+      today: todayDate,
+      allRequiredDone: allRequiredDone,
+    );
     maybeUnlock('streak_1', streak >= 1);
     maybeUnlock('streak_3', streak >= 3);
     maybeUnlock('streak_7', streak >= 7);
@@ -360,10 +367,21 @@ extension BadgeStateAuth on AppState {
         write.remove('allTaskDaysCompleted');
       }
 
+      final existingLedger = data?['undoLedger'];
+      final grantCoins = badgeCoinsToGrant(
+        newlyEarnedCoins: totalBonusCoins,
+        existingLedger: existingLedger,
+      );
+      if (grantCoins > 0) {
+        write['coins'] = FieldValue.increment(grantCoins);
+      } else {
+        write.remove('coins');
+      }
       final ledgerPatch = <String, dynamic>{
         'v': 1,
         'reversed': false,
-        'badgeCoins': totalBonusCoins,
+        'badgeCoins': grantCoins,
+        'badgeCoinsReversed': false,
         'counters': counters,
         'dayMarker': freshNewDay
             ? {

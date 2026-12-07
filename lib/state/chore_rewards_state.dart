@@ -375,6 +375,9 @@ extension AppStateWrites on AppState {
         );
       },
     );
+    if (member.isAwayOnDate(DateTime.now())) {
+      return false;
+    }
 
     // Bonus chores should usually be marked bonusOnly in the template,
     // but we don't strictly require it here.
@@ -414,6 +417,7 @@ extension AppStateWrites on AppState {
         'claimBonusChore called on non-bonus chore ${chore.id} – proceeding anyway, but you may want to guard this in UI.',
       );
     }
+    if (kid.isAwayOnDate(DateTime.now())) return;
 
     await repo.createBonusAssignment(
       famId,
@@ -567,7 +571,9 @@ extension AppStateWrites on AppState {
     // Optional: refresh caches if you keep a local chores list
   }
 
-    Future<void> completeAssignment(String assignmentId) async {
+    /// True when this completion earned XP or became a photo-proof submission.
+    /// False when the kid is away (excused, nothing paid) or it was already done.
+    Future<bool> completeAssignment(String assignmentId) async {
     final famId = _familyId;
     if (famId == null) {
       throw StateError('No family selected when calling completeAssignment');
@@ -586,7 +592,11 @@ extension AppStateWrites on AppState {
     final assignment = Assignment.fromDoc(snap);
 
     // 2) Let the repo handle status + XP/coins (and pending vs completed)
-    await repo.completeAssignment(famId, assignmentId);
+    final earned = await repo.completeAssignment(famId, assignmentId);
+    if (!earned) {
+      _notifyStateChanged();
+      return false;
+    }
 
     // 3) If this is a bonus assignment, expire other kids' bonus assignments
     //    for the same chore + day.
@@ -612,6 +622,7 @@ extension AppStateWrites on AppState {
     AnalyticsService.logChoreCompleted();
     ReviewService.trackCompletionAndMaybePrompt();
     _notifyStateChanged();
+    return true;
   }
 
 
@@ -847,6 +858,15 @@ extension AppStateWrites on AppState {
           );
           continue;
         }
+        if (!shouldCreateAssignmentOnDate(
+          occursOnDate: true,
+          memberIsAway: member.isAwayOnDate(today),
+        )) {
+          debugPrint(
+            'ensureAssignmentsForToday: ${member.displayName} is away, skipping.',
+          );
+          continue;
+        }
 
         final award = calcAwards(
           difficulty: chore.difficulty,
@@ -994,7 +1014,11 @@ extension AppStateWrites on AppState {
           final fallbackKey = '${schedule.choreId}|$fallbackId';
           if (!existingByChoreMember.containsKey(fallbackKey)) {
             final fallbackMember = _findMemberById(fallbackId);
-            if (fallbackMember != null) {
+            if (fallbackMember != null &&
+                shouldCreateAssignmentOnDate(
+                  occursOnDate: true,
+                  memberIsAway: fallbackMember.isAwayOnDate(today),
+                )) {
               final award = calcAwards(
                 difficulty: chore.difficulty,
                 settings: fam.settings,
@@ -1043,6 +1067,15 @@ extension AppStateWrites on AppState {
       if (member == null) {
         debugPrint(
           'schedule ${schedule.id}: member ${schedule.memberId} not found, skipping.',
+        );
+        continue;
+      }
+      if (!shouldCreateAssignmentOnDate(
+        occursOnDate: true,
+        memberIsAway: member.isAwayOnDate(today),
+      )) {
+        debugPrint(
+          'schedule ${schedule.id}: ${member.displayName} is away, skipping.',
         );
         continue;
       }
