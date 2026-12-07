@@ -486,6 +486,15 @@ class _AssignTabState extends State<AssignTab> {
                                       color: cs.primary,
                                     ),
                                   ),
+                                if (c.requirePhoto)
+                                  Tooltip(
+                                    message: 'Photo required',
+                                    child: Icon(
+                                      Icons.photo_camera_outlined,
+                                      size: 14,
+                                      color: cs.primary,
+                                    ),
+                                  ),
                               ],
                             ),
                           ],

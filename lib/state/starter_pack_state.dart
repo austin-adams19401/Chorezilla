@@ -86,6 +86,7 @@ extension StarterPackWrites on AppState {
       final int difficulty;
       final ChoreCategory category;
       final bool requiresApproval;
+      final bool requirePhoto;
       final bool bonusOnly;
 
       if (live != null) {
@@ -95,6 +96,7 @@ extension StarterPackWrites on AppState {
         difficulty = live.difficulty;
         category = live.category;
         requiresApproval = live.requiresApproval;
+        requirePhoto = live.requirePhoto;
         bonusOnly = live.bonusOnly;
         batch.update(choresRef.doc(choreId), {
           'defaultAssignees': FieldValue.arrayUnion([kidId]),
@@ -108,6 +110,7 @@ extension StarterPackWrites on AppState {
         difficulty = item.difficulty;
         category = item.category;
         requiresApproval = false;
+        requirePhoto = false;
         bonusOnly = false;
         batch.set(ref, {
           'title': title,
@@ -183,6 +186,7 @@ extension StarterPackWrites on AppState {
         'xp': award.xp,
         'coinAward': award.coins,
         'requiresApproval': requiresApproval,
+        'requirePhoto': requirePhoto,
         'status': 'assigned',
         'due': Timestamp.fromDate(today),
         'dayKey': dayKey,

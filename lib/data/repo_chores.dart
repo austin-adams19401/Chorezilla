@@ -52,6 +52,7 @@ extension ChoreRepo on ChorezillaRepo {
     Recurrence? recurrence,
     bool? active,
     required bool requiresApproval,
+    bool requirePhoto = false,
     bool? bonusOnly,
     ChoreCategory? category,
   }) async {
@@ -69,6 +70,9 @@ extension ChoreRepo on ChorezillaRepo {
     }
     if (recurrence != null) patch['recurrence'] = recurrence.toMap();
     if (active != null) patch['active'] = active;
+    // Always written so turning the toggle off clears a previous true.
+    // Older documents simply omit the key, which readers treat as false.
+    patch['requirePhoto'] = requirePhoto;
     if (bonusOnly != null) patch['bonusOnly'] = bonusOnly;
     if (category != null) patch['category'] = choreCategoryToString(category);
 

@@ -1,3 +1,4 @@
+import 'package:chorezilla/logic/photo_proof.dart';
 import 'package:chorezilla/models/recurrance.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'common.dart';
@@ -22,6 +23,10 @@ class Chore {
   final Recurrence? recurrence;
   final List<String> defaultAssignees;
   final bool requiresApproval;
+
+  /// Kid must attach a proof photo before marking this chore done.
+  /// Omitted on documents written before this field existed, which reads as false.
+  final bool requirePhoto;
   final bool bonusOnly;
   final bool isCustom;
   final ChoreCategory category;
@@ -38,6 +43,7 @@ class Chore {
     this.recurrence,
     this.defaultAssignees = const [],
     this.requiresApproval = false,
+    this.requirePhoto = false,
     this.bonusOnly = false,
     this.isCustom = true,
     this.category = ChoreCategory.other,
@@ -61,6 +67,7 @@ class Chore {
           (m['defaultAssignees'] as List?)?.map((e) => e.toString()).toList() ??
           const [],
       requiresApproval: (m['requiresApproval'] as bool?) ?? false,
+      requirePhoto: readRequirePhoto(m['requirePhoto']),
       bonusOnly: (m['bonusOnly'] as bool?) ?? false,
       isCustom: (m['isCustom'] as bool?) ?? true,
       category: choreCategoryFromString(m['category'] as String?),
@@ -78,6 +85,7 @@ class Chore {
     if (recurrence != null) 'recurrence': recurrence!.toMap(),
     'defaultAssignees': defaultAssignees,
     'requiresApproval': requiresApproval,
+    'requirePhoto': requirePhoto,
     'bonusOnly': bonusOnly,
     'isCustom': isCustom,
     'category': choreCategoryToString(category),
@@ -95,6 +103,7 @@ class Chore {
     'recurrence': recurrence?.toMap(),
     'defaultAssignees': defaultAssignees,
     'requiresApproval': requiresApproval,
+    'requirePhoto': requirePhoto,
     'bonusOnly': bonusOnly,
     'isCustom': isCustom,
     'category': choreCategoryToString(category),
@@ -117,6 +126,7 @@ class Chore {
           (m['defaultAssignees'] as List?)?.map((e) => e.toString()).toList() ??
           const [],
       requiresApproval: (m['requiresApproval'] as bool?) ?? false,
+      requirePhoto: readRequirePhoto(m['requirePhoto']),
       bonusOnly: (m['bonusOnly'] as bool?) ?? false,
       // Older cache files omit this. Missing means custom, matching the
       // constructor and the Firestore reader.
