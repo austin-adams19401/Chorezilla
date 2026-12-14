@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:chorezilla/components/badge_unlock_dialog.dart';
+import 'package:chorezilla/components/kiosk_idle_guard.dart';
 import 'package:chorezilla/components/leveling.dart';
 import 'package:chorezilla/components/title_unlock_dialog.dart';
 import 'package:chorezilla/models/zilla_animations.dart';
@@ -20,6 +21,7 @@ import 'package:provider/provider.dart';
 
 import 'package:chorezilla/data/chorezilla_repo.dart';
 import 'package:chorezilla/logic/bonus_claim.dart';
+import 'package:chorezilla/logic/kiosk_idle.dart';
 import 'package:chorezilla/logic/photo_proof.dart';
 import 'package:chorezilla/services/subscription_service.dart';
 
@@ -61,6 +63,13 @@ class _KidDashboardPageState extends State<KidDashboardPage>
   bool _showRewardBurst = false;
   int _burstCoins = 0;
   int _burstXp = 0;
+
+  /// Photo capture / upload. Reward animations use [KioskIdleHold] instead.
+  KioskIdleController? _captureIdle;
+  bool _captureHeld = false;
+
+  bool get _rewardAnimPlaying =>
+      _showConfetti || _showChoreConfetti || _showRewardBurst;
 
   // image picker for photo proof
   final ImagePicker _imagePicker = ImagePicker();
@@ -116,6 +125,7 @@ class _KidDashboardPageState extends State<KidDashboardPage>
 
   @override
   void dispose() {
+    _resumeCapture();
     _todayAssignmentsSub?.cancel();
     if (_watchingMemberId != null) {
       _app.stopKidStreams(_watchingMemberId!);
@@ -211,7 +221,9 @@ class _KidDashboardPageState extends State<KidDashboardPage>
       await showDialog<void>(
         context: context,
         barrierDismissible: true,
-        builder: (_) => BadgeUnlockDialog(event: event),
+        builder: (_) => KioskIdleHold(
+          child: BadgeUnlockDialog(event: event),
+        ),
       );
     }
   }
@@ -223,7 +235,9 @@ class _KidDashboardPageState extends State<KidDashboardPage>
       await showDialog<void>(
         context: context,
         barrierDismissible: true,
-        builder: (_) => TitleUnlockDialog(title: title),
+        builder: (_) => KioskIdleHold(
+          child: TitleUnlockDialog(title: title),
+        ),
       );
     }
   }
@@ -421,6 +435,14 @@ class _KidDashboardPageState extends State<KidDashboardPage>
         top: false,
         child: Stack(
         children: [
+          if (_rewardAnimPlaying)
+            const Positioned(
+              left: 0,
+              top: 0,
+              width: 0,
+              height: 0,
+              child: KioskIdleHold(child: SizedBox.shrink()),
+            ),
           // Background layer: either equipped image or fallback gradient
           Container(
             decoration: backgroundAsset != null
@@ -720,6 +742,7 @@ class _KidDashboardPageState extends State<KidDashboardPage>
               ? ImageSource.camera
               : ImageSource.gallery;
 
+          _pauseCapture();
           final picked = await _imagePicker.pickImage(
             source: source,
             imageQuality: 75,
@@ -823,8 +846,27 @@ class _KidDashboardPageState extends State<KidDashboardPage>
         context,
       ).showSnackBar(SnackBar(content: Text('Error: $e')));
     } finally {
+      _resumeCapture();
       if (mounted) setState(() => _busyIds.remove(a.id));
     }
+  }
+
+  /// Camera, gallery, and the upload that follows leave the Flutter tree
+  /// (or sit with no touches). Freeze the kiosk clock until that finishes.
+  void _pauseCapture() {
+    if (_captureHeld) return;
+    final idle = KioskIdleScope.maybeOf(context);
+    if (idle == null) return;
+    idle.pause();
+    _captureIdle = idle;
+    _captureHeld = true;
+  }
+
+  void _resumeCapture() {
+    if (!_captureHeld) return;
+    _captureHeld = false;
+    _captureIdle?.resume();
+    _captureIdle = null;
   }
 
   /// Camera, gallery, or — when the chore does not require a photo — skip.

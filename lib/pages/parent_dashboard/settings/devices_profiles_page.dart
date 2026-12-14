@@ -7,6 +7,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'package:chorezilla/components/kiosk_idle_setting.dart';
 import 'package:chorezilla/state/app_state.dart';
 import 'package:chorezilla/themes/app_theme.dart';
 
@@ -120,6 +121,8 @@ class _DevicesBody extends StatelessWidget {
               localDeviceId: localDeviceId,
               linkedDoc: docs.where((d) => d.id == localDeviceId).firstOrNull,
             ),
+            const SizedBox(height: 16),
+            const KioskIdleSettingCard(),
             const SizedBox(height: 28),
             _SectionHeader(
               icon: Icons.devices_rounded,

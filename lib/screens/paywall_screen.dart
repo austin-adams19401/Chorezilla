@@ -1,3 +1,4 @@
+import 'package:chorezilla/components/kiosk_idle_guard.dart';
 import 'package:chorezilla/services/backend_functions.dart';
 import 'package:chorezilla/services/purchase_service.dart';
 import 'package:chorezilla/state/app_state.dart';
@@ -15,7 +16,7 @@ Future<bool> showPaywallScreen(BuildContext context) async {
   final result = await Navigator.of(context).push<bool>(
     MaterialPageRoute(
       fullscreenDialog: true,
-      builder: (_) => const PaywallScreen(),
+      builder: (_) => const KioskIdleHold(child: PaywallScreen()),
     ),
   );
   return result ?? false;

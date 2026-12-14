@@ -156,6 +156,10 @@ class AppState extends ChangeNotifier {
 
   // Active member selection for child dashboard/profile header
   String? _currentMemberId;
+
+  /// Id of the kid whose screen is open, or null on the profile grid.
+  String? get currentMemberId => _currentMemberId;
+
   Member? get currentMember {
     final id = _currentMemberId;
     if (id == null) return null;

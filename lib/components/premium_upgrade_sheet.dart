@@ -1,3 +1,4 @@
+import 'package:chorezilla/components/kiosk_idle_guard.dart';
 import 'package:chorezilla/models/common.dart';
 import 'package:chorezilla/services/purchase_flow.dart';
 import 'package:chorezilla/state/app_state.dart';
@@ -90,9 +91,11 @@ Future<void> showPremiumUpgradeSheet(
     shape: const RoundedRectangleBorder(
       borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
     ),
-    builder: (_) => _PremiumUpgradeSheet(
-      reason: reason,
-      isRenewal: isRenewal,
+    builder: (_) => KioskIdleHold(
+      child: _PremiumUpgradeSheet(
+        reason: reason,
+        isRenewal: isRenewal,
+      ),
     ),
   );
 

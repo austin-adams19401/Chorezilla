@@ -1,5 +1,6 @@
 //Auth
 import 'package:chorezilla/Auth/auth_gate.dart';
+import 'package:chorezilla/components/kiosk_idle_guard.dart';
 import 'package:chorezilla/pages/family_setup/parent_setup_screen.dart';
 //Pages
 import 'package:chorezilla/pages/startup/login_page.dart';
@@ -29,6 +30,9 @@ import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:chorezilla/state/app_state.dart';
 import 'package:chorezilla/services/purchase_service.dart';
 import 'package:chorezilla/services/sprite_cache_service.dart';
+
+final GlobalKey<NavigatorState> _rootNavigatorKey = GlobalKey<NavigatorState>();
+final KioskRouteSignals _kioskRouteSignals = KioskRouteSignals();
 
 /// 🔔 FCM background handler
 /// Must be a top-level function.
@@ -81,6 +85,8 @@ class Chorezilla extends StatelessWidget {
     final themeMode = context.select<AppState, ThemeMode>((s) => s.themeMode);
 
     return MaterialApp(
+      navigatorKey: _rootNavigatorKey,
+      navigatorObservers: [_kioskRouteSignals],
       theme: AppTheme.light,
       darkTheme: AppTheme.dark,
       themeMode: themeMode,
@@ -103,8 +109,13 @@ class Chorezilla extends StatelessWidget {
         '/parent-join': (_) => const ParentJoinPage(),
       },
       builder: (context, child) {
-        if (child == null) return const SizedBox.shrink();
-        return NotificationTapHandler(child: child);
+        return KioskIdleGuard(
+          navigatorKey: _rootNavigatorKey,
+          routeSignals: _kioskRouteSignals,
+          child: NotificationTapHandler(
+            child: child ?? const SizedBox.shrink(),
+          ),
+        );
       },
     );
   }
@@ -169,7 +180,6 @@ class _NotificationTapHandlerState extends State<NotificationTapHandler> {
       ).pushNamedAndRemoveUntil('/parent', (route) => false);
     }
   }
-
 
   @override
   Widget build(BuildContext context) {
