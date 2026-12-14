@@ -903,12 +903,11 @@ class _KidScheduleEditorSheetState extends State<KidScheduleEditorSheet> {
       case FrequencyOption.alternatingWeeks:
         // Normalise startDate to Monday of the chosen week so the occurrence
         // logic has a stable anchor regardless of which day the parent picked.
-        final monday = _startDate
-            .subtract(Duration(days: _startDate.weekday - 1));
+        final monday = calendarMonday(_startDate);
         return Recurrence(
           type: 'alternating_weeks',
           daysOfWeek: _daysOfWeek.isEmpty ? null : (_daysOfWeek.toList()..sort()),
-          startDate: DateTime(monday.year, monday.month, monday.day),
+          startDate: monday,
         );
     }
   }

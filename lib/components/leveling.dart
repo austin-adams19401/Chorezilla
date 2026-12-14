@@ -64,6 +64,15 @@ int xpForLevel(int level) {
   return xp;
 }
 
+/// Levels newly reached when moving from [fromLevel] to [toLevel].
+///
+/// A jump from 1 to 4 rewards 2, 3, and 4. A drop or a stay rewards nothing,
+/// so an undo can lower the level and the next climb celebrates again.
+List<int> levelsCrossed({required int fromLevel, required int toLevel}) {
+  if (toLevel <= fromLevel) return const [];
+  return [for (var level = fromLevel + 1; level <= toLevel; level++) level];
+}
+
 /// Compute level + progress for a given total XP.
 LevelInfo levelInfoForXp(int totalXp) {
   var xp = totalXp;

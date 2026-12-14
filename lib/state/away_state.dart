@@ -25,6 +25,24 @@ extension AwayState on AppState {
       'awayRecurring': recurring,
       'awayIntervalDays': recurring ? intervalDays : null,
     });
+
+    // Today is inside the range just saved. Drop chores that were already
+    // created this morning so they cannot be completed for coins.
+    final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day);
+    if (awayRangeCoversDate(
+      date: today,
+      awayStart: start,
+      awayUntil: until,
+      recurring: recurring,
+      intervalDays: intervalDays,
+    )) {
+      await repo.deleteAssignedChoresForMemberOnDate(
+        famId,
+        memberId: memberId,
+        date: today,
+      );
+    }
   }
 
   /// Clear a kid's away status and restore their streak continuity.

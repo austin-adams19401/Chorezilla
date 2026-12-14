@@ -522,21 +522,70 @@ class Member {
 
   bool hasBadge(String badgeId) => badges.contains(badgeId);
 
-  bool isAwayOnDate(DateTime date) {
-    if (awayUntil == null || awayStartDate == null) return false;
-    final d = DateTime(date.year, date.month, date.day);
-    final start = DateTime(awayStartDate!.year, awayStartDate!.month, awayStartDate!.day);
-    final until = DateTime(awayUntil!.year, awayUntil!.month, awayUntil!.day);
-
-    if (!awayRecurring || awayIntervalDays == null) {
-      return !d.isBefore(start) && !d.isAfter(until);
-    }
-    // Recurring: compute position within cycle
-    final durationDays = until.difference(start).inDays + 1;
-    final daysSinceAnchor = d.difference(start).inDays;
-    if (daysSinceAnchor < 0) return false;
-    final posInCycle = daysSinceAnchor % awayIntervalDays!;
-    return posInCycle < durationDays;
-  }
+  bool isAwayOnDate(DateTime date) => awayRangeCoversDate(
+        date: date,
+        awayStart: awayStartDate,
+        awayUntil: awayUntil,
+        recurring: awayRecurring,
+        intervalDays: awayIntervalDays,
+      );
 
 }
+
+/// Whether [date] falls in an away range.
+///
+/// One-shot ranges are inclusive of the start and return dates. A recurring
+/// range repeats that same-length block every [intervalDays].
+bool awayRangeCoversDate({
+  required DateTime date,
+  required DateTime? awayStart,
+  required DateTime? awayUntil,
+  required bool recurring,
+  required int? intervalDays,
+}) {
+  if (awayUntil == null || awayStart == null) return false;
+  final d = DateTime(date.year, date.month, date.day);
+  final start = DateTime(awayStart.year, awayStart.month, awayStart.day);
+  final until = DateTime(awayUntil.year, awayUntil.month, awayUntil.day);
+
+  if (!recurring || intervalDays == null || intervalDays <= 0) {
+    return !d.isBefore(start) && !d.isAfter(until);
+  }
+  final durationDays = _calendarDaysBetween(start, until) + 1;
+  final daysSinceAnchor = _calendarDaysBetween(start, d);
+  if (daysSinceAnchor < 0) return false;
+  final posInCycle = daysSinceAnchor % intervalDays;
+  return posInCycle < durationDays;
+}
+
+/// Calendar-day distance, using UTC dates so a daylight-saving jump cannot
+/// shorten the span by an hour.
+int _calendarDaysBetween(DateTime start, DateTime end) {
+  final a = DateTime.utc(start.year, start.month, start.day);
+  final b = DateTime.utc(end.year, end.month, end.day);
+  return b.difference(a).inDays;
+}
+
+/// Firestore member data uses the same away fields as [Member].
+bool memberRecordIsAwayOn(Map<String, dynamic> data, DateTime date) {
+  DateTime? read(Object? value) {
+    if (value is DateTime) return value;
+    if (value is Timestamp) return value.toDate();
+    return null;
+  }
+
+  return awayRangeCoversDate(
+    date: date,
+    awayStart: read(data['awayStartDate']),
+    awayUntil: read(data['awayUntil']),
+    recurring: data['awayRecurring'] == true,
+    intervalDays: (data['awayIntervalDays'] as num?)?.toInt(),
+  );
+}
+
+/// Away days are excused: the schedule may occur, but no chore is created.
+bool shouldCreateAssignmentOnDate({
+  required bool occursOnDate,
+  required bool memberIsAway,
+}) =>
+    occursOnDate && !memberIsAway;

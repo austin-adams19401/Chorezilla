@@ -75,7 +75,9 @@ extension AppStateFamilyStreams on AppState {
 
     // Chores (hot list)
     _choresSub?.cancel();
-    _choresSub = repo.watchChores(familyId).listen((list) {
+    // Include inactive chores. The free-tier cap counts every custom chore,
+    // and the server does too. Screens that list chores filter on active.
+    _choresSub = repo.watchChores(familyId, activeOnly: false).listen((list) {
       choresVN.value = list;
       _cache.saveChores(familyId, list);
 
@@ -84,7 +86,9 @@ extension AppStateFamilyStreams on AppState {
 
     // Rewards (store catalog)
     _rewardsSub?.cancel();
-    _rewardsSub = repo.watchRewards(familyId).listen((list) {
+    // Include hidden rewards so the free-tier count matches the server,
+    // which does not filter on active. The kid store still shows active only.
+    _rewardsSub = repo.watchRewards(familyId, activeOnly: false).listen((list) {
       _applyRewardsSnapshot(list);
     });
 
