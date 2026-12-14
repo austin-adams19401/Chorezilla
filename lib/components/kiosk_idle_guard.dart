@@ -6,6 +6,7 @@ import 'package:chorezilla/state/app_state.dart';
 import 'package:chorezilla/themes/app_theme.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
+import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -13,18 +14,35 @@ import 'package:shared_preferences/shared_preferences.dart';
 /// tell the profile grid apart from a kid's own screens.
 class KioskRouteSignals extends NavigatorObserver {
   final ValueNotifier<int> changes = ValueNotifier<int>(0);
+  bool _returnedToRoot = false;
 
   void _bump() => changes.value++;
+
+  /// True once after a pop or removal whose route underneath is the profile grid.
+  bool consumeReturnedToRoot() {
+    final value = _returnedToRoot;
+    _returnedToRoot = false;
+    return value;
+  }
+
+  void _noteIfGrid(Route<dynamic>? underneath) {
+    if (underneath?.isFirst == true) _returnedToRoot = true;
+  }
 
   @override
   void didPush(Route<dynamic> route, Route<dynamic>? previousRoute) => _bump();
 
   @override
-  void didPop(Route<dynamic> route, Route<dynamic>? previousRoute) => _bump();
+  void didPop(Route<dynamic> route, Route<dynamic>? previousRoute) {
+    _noteIfGrid(previousRoute);
+    _bump();
+  }
 
   @override
-  void didRemove(Route<dynamic> route, Route<dynamic>? previousRoute) =>
-      _bump();
+  void didRemove(Route<dynamic> route, Route<dynamic>? previousRoute) {
+    _noteIfGrid(previousRoute);
+    _bump();
+  }
 
   @override
   void didReplace({Route<dynamic>? newRoute, Route<dynamic>? oldRoute}) =>
@@ -41,6 +59,8 @@ class KioskIdleGuard extends StatefulWidget {
     this.routeSignals,
     this.controller,
     this.sessionActive,
+    this.selectedMemberId,
+    this.kidView,
     this.onReturn,
     this.tickInterval = const Duration(milliseconds: 250),
   });
@@ -54,6 +74,12 @@ class KioskIdleGuard extends StatefulWidget {
 
   /// Test hook. When set, the guard does not read [AppState] or preferences.
   final ValueNotifier<bool>? sessionActive;
+
+  /// Test hook standing in for [AppState.currentMemberId].
+  final ValueNotifier<String?>? selectedMemberId;
+
+  /// Test hook standing in for kid view. Defaults to true when [selectedMemberId] is set.
+  final ValueNotifier<bool>? kidView;
 
   /// Test hook. Replaces popping the navigator and clearing the kid.
   final VoidCallback? onReturn;
@@ -81,7 +107,10 @@ class _KioskIdleGuardState extends State<KioskIdleGuard> {
     _controller = widget.controller ?? KioskIdleController();
     _controller.addListener(_onController);
     widget.sessionActive?.addListener(_sync);
+    widget.selectedMemberId?.addListener(_sync);
+    widget.kidView?.addListener(_sync);
     widget.routeSignals?.changes.addListener(_onRouteChanged);
+    HardwareKeyboard.instance.addHandler(_onHardwareKey);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) _sync();
     });
@@ -90,7 +119,7 @@ class _KioskIdleGuardState extends State<KioskIdleGuard> {
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    if (widget.sessionActive != null) return;
+    if (widget.sessionActive != null || widget.selectedMemberId != null) return;
     final app = context.read<AppState>();
     if (identical(app, _app)) return;
     _app?.removeListener(_sync);
@@ -100,7 +129,10 @@ class _KioskIdleGuardState extends State<KioskIdleGuard> {
 
   @override
   void dispose() {
+    HardwareKeyboard.instance.removeHandler(_onHardwareKey);
     widget.sessionActive?.removeListener(_sync);
+    widget.selectedMemberId?.removeListener(_sync);
+    widget.kidView?.removeListener(_sync);
     widget.routeSignals?.changes.removeListener(_onRouteChanged);
     _app?.removeListener(_sync);
     _controller.removeListener(_onController);
@@ -112,8 +144,30 @@ class _KioskIdleGuardState extends State<KioskIdleGuard> {
 
   void _onRouteChanged() {
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) _sync();
+      if (!mounted) return;
+      _clearMemberIfBackOnGrid();
+      _sync();
     });
+  }
+
+  /// A kid who presses back stays on the profile grid, but [AppState.currentMemberId]
+  /// used to stay set. A PIN dialog on that grid is a route, so the idle clock
+  /// would treat it as the kid's screen and pop it.
+  void _clearMemberIfBackOnGrid() {
+    final signals = widget.routeSignals;
+    if (signals == null || !signals.consumeReturnedToRoot()) return;
+    final nav = widget.navigatorKey?.currentState;
+    if (nav == null || nav.canPop()) return;
+    final selected = widget.selectedMemberId;
+    if (selected != null) {
+      if ((widget.kidView?.value ?? true) && selected.value != null) {
+        selected.value = null;
+      }
+      return;
+    }
+    final app = _app;
+    if (app == null || app.viewMode != AppViewMode.kid) return;
+    if (app.currentMemberId != null) app.setCurrentMember(null);
   }
 
   bool _wantsSession() {
@@ -121,6 +175,11 @@ class _KioskIdleGuardState extends State<KioskIdleGuard> {
     if (override != null) return override.value;
     final nav = widget.navigatorKey?.currentState;
     if (nav == null || !nav.canPop()) return false;
+    final selected = widget.selectedMemberId;
+    if (selected != null) {
+      final kid = widget.kidView?.value ?? true;
+      return kid && selected.value != null;
+    }
     final app = _app;
     if (app == null) return false;
     return app.viewMode == AppViewMode.kid && app.currentMemberId != null;
@@ -134,7 +193,9 @@ class _KioskIdleGuardState extends State<KioskIdleGuard> {
       _stopTicker();
       return;
     }
-    if (widget.sessionActive != null) {
+    // An injected clock must keep the timeout the test set. Preferences are
+    // read only for the controller this guard created.
+    if (widget.sessionActive != null || !_ownsController) {
       _controller.startSession();
       _ensureTicker();
       return;
@@ -237,6 +298,15 @@ class _KioskIdleGuardState extends State<KioskIdleGuard> {
 
   void _onPointer(PointerEvent _) {
     _controller.noteInteraction();
+  }
+
+  /// Hardware keys do not produce pointer events. A soft keyboard still taps
+  /// the profile name field, which notifies the same clock from that page.
+  bool _onHardwareKey(KeyEvent event) {
+    if (event is KeyDownEvent || event is KeyRepeatEvent) {
+      _controller.noteInteraction();
+    }
+    return false;
   }
 
   @override

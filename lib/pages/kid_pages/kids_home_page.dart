@@ -356,12 +356,13 @@ class _KidCard extends StatelessWidget {
   }
 
   Future<void> _openKidDashboard(BuildContext context, AppState app) async {
-    app.setCurrentMember(member.id);
-
     await app.ensureAssignmentsForTodayCached();
 
     if (!context.mounted) return;
 
+    // Select the kid only as the dashboard route is pushed. Doing it earlier
+    // leaves the profile grid marked as that kid while a PIN dialog is open.
+    app.setCurrentMember(member.id);
     Navigator.of(context).push(
       MaterialPageRoute(builder: (_) => KidDashboardPage(memberId: member.id)),
     );

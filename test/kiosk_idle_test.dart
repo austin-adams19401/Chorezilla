@@ -2,6 +2,7 @@ import 'package:chorezilla/components/kiosk_idle_guard.dart';
 import 'package:chorezilla/components/kiosk_idle_setting.dart';
 import 'package:chorezilla/logic/kiosk_idle.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -262,6 +263,89 @@ void main() {
       await tester.pump();
       await elapse(tester, const Duration(seconds: 5));
       expect(events, ['return']);
+
+      await tester.pumpWidget(const SizedBox());
+    });
+
+    testWidgets('a hardware key resets the idle clock', (tester) async {
+      await pumpIdle(tester, child: const Scaffold(body: TextField()));
+
+      await elapse(tester, const Duration(seconds: 3));
+      expect(find.text('Still there?'), findsOneWidget);
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.keyA);
+      await tester.pump();
+      expect(find.text('Still there?'), findsNothing);
+
+      await elapse(tester, const Duration(seconds: 4));
+      expect(events, isEmpty);
+
+      await tester.pumpWidget(const SizedBox());
+    });
+
+    testWidgets('backing out to the grid clears the kid before a dialog', (
+      tester,
+    ) async {
+      final key = GlobalKey<NavigatorState>();
+      final signals = KioskRouteSignals();
+      final member = ValueNotifier<String?>('ada');
+      addTearDown(member.dispose);
+      addTearDown(signals.changes.dispose);
+
+      await tester.pumpWidget(
+        MaterialApp(
+          navigatorKey: key,
+          navigatorObservers: [signals],
+          builder: (context, child) {
+            return KioskIdleGuard(
+              navigatorKey: key,
+              routeSignals: signals,
+              controller: idle,
+              selectedMemberId: member,
+              tickInterval: tick,
+              onReturn: () => events.add('return'),
+              child: child ?? const SizedBox.shrink(),
+            );
+          },
+          home: Builder(
+            builder: (context) {
+              return Scaffold(
+                body: TextButton(
+                  onPressed: () {
+                    Navigator.of(context).push(
+                      MaterialPageRoute<void>(
+                        builder: (_) => const Text('dashboard'),
+                      ),
+                    );
+                  },
+                  child: const Text('open'),
+                ),
+              );
+            },
+          ),
+        ),
+      );
+
+      await tester.tap(find.text('open'));
+      await tester.pumpAndSettle();
+      expect(idle.sessionActive, isTrue);
+
+      key.currentState!.pop();
+      await tester.pumpAndSettle();
+      expect(member.value, isNull);
+      expect(idle.sessionActive, isFalse);
+
+      showDialog<void>(
+        context: tester.element(find.text('open')),
+        builder: (_) => const AlertDialog(title: Text('Enter PIN')),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Enter PIN'), findsOneWidget);
+      expect(idle.sessionActive, isFalse);
+
+      await elapse(tester, const Duration(minutes: 10));
+      expect(events, isEmpty);
+      expect(find.text('Enter PIN'), findsOneWidget);
 
       await tester.pumpWidget(const SizedBox());
     });
