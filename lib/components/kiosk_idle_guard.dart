@@ -355,11 +355,22 @@ class KioskIdleScope extends InheritedWidget {
       !identical(controller, oldWidget.controller);
 }
 
-/// Pauses the idle clock for as long as this widget is mounted.
+/// Pauses the idle clock while a reward animation or purchase sheet is up.
+///
+/// The pause ends when this widget is removed, or after [maxPause], whichever
+/// comes first. A badge, loot box, or paywall left open must not keep the
+/// previous kid selected.
 class KioskIdleHold extends StatefulWidget {
-  const KioskIdleHold({super.key, required this.child});
+  const KioskIdleHold({
+    super.key,
+    required this.child,
+    this.maxPause = defaultMaxPause,
+  });
+
+  static const Duration defaultMaxPause = Duration(seconds: 12);
 
   final Widget child;
+  final Duration maxPause;
 
   @override
   State<KioskIdleHold> createState() => _KioskIdleHoldState();
@@ -367,20 +378,33 @@ class KioskIdleHold extends StatefulWidget {
 
 class _KioskIdleHoldState extends State<KioskIdleHold> {
   KioskIdleController? _controller;
+  bool _holding = false;
+  Timer? _cap;
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
     final next = KioskIdleScope.maybeOf(context);
     if (identical(next, _controller)) return;
-    _controller?.resume();
+    _release();
     _controller = next;
-    _controller?.pause();
+    if (next == null) return;
+    next.pause();
+    _holding = true;
+    _cap = Timer(widget.maxPause, _release);
+  }
+
+  void _release() {
+    _cap?.cancel();
+    _cap = null;
+    if (!_holding) return;
+    _holding = false;
+    _controller?.resume();
   }
 
   @override
   void dispose() {
-    _controller?.resume();
+    _release();
     _controller = null;
     super.dispose();
   }

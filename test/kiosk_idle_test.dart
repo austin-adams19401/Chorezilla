@@ -236,14 +236,18 @@ void main() {
       expect(find.text('Still there?'), findsNothing);
       expect(find.text('Capturing'), findsOneWidget);
 
-      capturing.value = false;
+      // The overlay can stay on screen. The pause itself cannot.
+      await tester.pump(KioskIdleHold.defaultMaxPause);
       await tester.pump();
+      expect(find.text('Capturing'), findsOneWidget);
+      expect(events, isEmpty);
 
       // Two seconds had already run, so three seconds of the 5s timeout remain.
       await elapse(tester, const Duration(seconds: 2));
       expect(events, isEmpty);
       await elapse(tester, const Duration(seconds: 1));
       expect(events, ['return']);
+      expect(find.text('Capturing'), findsOneWidget);
 
       await tester.pumpWidget(const SizedBox());
     });
