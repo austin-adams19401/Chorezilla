@@ -64,9 +64,11 @@ class _KidDashboardPageState extends State<KidDashboardPage>
   int _burstCoins = 0;
   int _burstXp = 0;
 
-  /// Photo capture / upload. Reward animations use [KioskIdleHold] instead.
+  /// Photo capture / upload. Released before completion dialogs so their
+  /// 12 second cap is not stuck behind this hold.
   KioskIdleController? _captureIdle;
   bool _captureHeld = false;
+  Timer? _captureCap;
 
   bool get _rewardAnimPlaying =>
       _showConfetti || _showChoreConfetti || _showRewardBurst;
@@ -782,6 +784,10 @@ class _KidDashboardPageState extends State<KidDashboardPage>
         return;
       }
 
+      // Drop the capture hold before completion and unlock dialogs. Those
+      // dialogs pause on their own, and only for [KioskIdleHold.defaultMaxPause].
+      _resumeCapture();
+
       // Existing completion logic (status, XP, coins, streaks, etc.)
       await app.completeAssignment(a.id);
 
@@ -852,7 +858,8 @@ class _KidDashboardPageState extends State<KidDashboardPage>
   }
 
   /// Camera, gallery, and the upload that follows leave the Flutter tree
-  /// (or sit with no touches). Freeze the kiosk clock until that finishes.
+  /// (or sit with no touches). Freeze the kiosk clock until that finishes,
+  /// but not past [KioskIdleController.defaultTimeout] if the picker hangs.
   void _pauseCapture() {
     if (_captureHeld) return;
     final idle = KioskIdleScope.maybeOf(context);
@@ -860,9 +867,13 @@ class _KidDashboardPageState extends State<KidDashboardPage>
     idle.pause();
     _captureIdle = idle;
     _captureHeld = true;
+    _captureCap?.cancel();
+    _captureCap = Timer(KioskIdleController.defaultTimeout, _resumeCapture);
   }
 
   void _resumeCapture() {
+    _captureCap?.cancel();
+    _captureCap = null;
     if (!_captureHeld) return;
     _captureHeld = false;
     _captureIdle?.resume();
