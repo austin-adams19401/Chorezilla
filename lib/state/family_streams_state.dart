@@ -24,6 +24,7 @@ extension AppStateFamilyStreams on AppState {
 
     _familySub?.cancel();
     _subscriptionSynced = false;
+    _parentNameRepaired = false;
     _familySub = repo.watchFamily(familyId).listen((fam) {
       _family = fam;
       _cache.saveFamily(fam);
@@ -44,6 +45,8 @@ extension AppStateFamilyStreams on AppState {
         _subscriptionSynced = true;
         _syncSubscription(familyId, fam);
       }
+
+      _repairParentName(fam);
 
       _notifyStateChanged();
 
@@ -247,6 +250,24 @@ extension AppStateFamilyStreams on AppState {
     } catch (e) {
       debugPrint('Failed to load local cache for family $familyId: $e');
     }
+  }
+
+  /// Fixes accounts an earlier sign-up left as "Parent" or "Parent's Family".
+  /// Runs at most once per session, and only when the real name is known.
+  void _repairParentName(Family fam) {
+    final authUser = auth.currentUser;
+    if (_parentNameRepaired ||
+        authUser == null ||
+        fam.ownerUid != authUser.uid ||
+        isPlaceholderParentName(authUser.displayName)) {
+      return;
+    }
+    if (!isPlaceholderFamilyName(fam.name) &&
+        !isPlaceholderParentName(_user?.displayName)) {
+      return;
+    }
+    _parentNameRepaired = true;
+    applyParentName(authUser.displayName!);
   }
 
   /// Asks Cloud Functions to refresh subscription fields from RevenueCat.
