@@ -1,12 +1,13 @@
 import 'package:flutter/material.dart';
 import 'package:firebase_auth/firebase_auth.dart';
-import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:provider/provider.dart';
 import 'package:chorezilla/components/auth_scaffold.dart';
 import 'package:chorezilla/components/inputs.dart';
 import 'package:chorezilla/pages/startup/kid_join_page.dart';
 import 'package:chorezilla/pages/startup/role_selection_page.dart';
 import 'package:chorezilla/services/analytics_service.dart';
 import 'package:chorezilla/services/legal_links.dart';
+import 'package:chorezilla/state/app_state.dart';
 
 
 class RegisterPage extends StatefulWidget {
@@ -45,6 +46,7 @@ class _RegisterPageState extends State<RegisterPage> {
     if (!_form.currentState!.validate()) return;
 
     setState(() { _busy = true; _error = null; });
+    final app = context.read<AppState>();
 
     try {
       final userCredentials = await FirebaseAuth.instance.createUserWithEmailAndPassword(
@@ -52,24 +54,9 @@ class _RegisterPageState extends State<RegisterPage> {
         password: _password.text,
       );
 
-      await userCredentials.user?.updateDisplayName(_name.text.trim());
-
-      // The auth state listener fires as soon as the account is created,
-      // before updateDisplayName finishes. That means the family/member
-      // docs may have been written with the fallback name "Parent".
-      // Patch them with the real name now.
-      final uid = userCredentials.user?.uid;
       final name = _name.text.trim();
-      if (uid != null && name.isNotEmpty) {
-        final db = FirebaseFirestore.instance;
-        final batch = db.batch();
-        batch.set(db.collection('users').doc(uid),
-            {'displayName': name}, SetOptions(merge: true));
-        batch.set(
-            db.collection('families').doc(uid).collection('members').doc(uid),
-            {'displayName': name}, SetOptions(merge: true));
-        await batch.commit();
-      }
+      await userCredentials.user?.updateDisplayName(name);
+      await app.applyParentName(name);
 
       AnalyticsService.logAccountCreated();
       if (!mounted) return;
@@ -79,8 +66,10 @@ class _RegisterPageState extends State<RegisterPage> {
       );
 
     } on FirebaseAuthException catch (e) {
+      if (!mounted) return;
       setState(() { _error = e.message ?? 'Registration failed'; });
     } catch (e) {
+      if (!mounted) return;
       setState(() { _error = e.toString(); });
     } finally {
       if (mounted) setState(() { _busy = false; });

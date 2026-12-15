@@ -83,10 +83,7 @@ if (isNewProfile) {
           ? authName.trim()
           : (storedName != null && storedName.isNotEmpty)
           ? storedName
-          : 'Parent';
-
-      final ownerFirstName = effectiveName.split(' ').first;
-      final familyName = "$ownerFirstName's Family";
+          : placeholderParentName;
 
       if (currentFamId != null && currentFamId.isNotEmpty) {
         // Family already exists; ensure owner member & memberships entry exist
@@ -131,7 +128,7 @@ if (isNewProfile) {
       final memberDoc = famDoc.collection('members').doc(ownerUId);
 
       tx.set(famDoc, {
-        'name': familyName,
+        'name': defaultFamilyName(effectiveName),
         'ownerUid': ownerUId,
         'active': true,
         'onboardingComplete' : false,
@@ -162,5 +159,40 @@ if (isNewProfile) {
 
     final snap = await uRef.get();
     return UserProfile.fromDoc(snap);
+  }
+
+  /// Puts [name] wherever account creation left a placeholder: the profile,
+  /// the owner's member doc, and the family name. Real names are kept.
+  ///
+  /// Safe to run while the family is still being created. If the family is not
+  /// there yet, the saved profile name is what creation will use.
+  Future<void> replacePlaceholderParentName(String userId, String name) {
+    final uRef = userDoc(firebaseDB, userId);
+    final famRef = familyDoc(firebaseDB, userId);
+    final memberRef = membersColl(firebaseDB, userId).doc(userId);
+
+    return firebaseDB.runTransaction((tx) async {
+      Future<Map<String, dynamic>?> read(DocumentReference ref) async =>
+          (await tx.get(ref)).data() as Map<String, dynamic>?;
+
+      final user = await read(uRef) ?? const {};
+
+      // Reads must come before writes. An owner's family id is their user id.
+      if (user['defaultFamilyId'] == userId) {
+        final family = await read(famRef);
+        final member = await read(memberRef);
+        if (family != null &&
+            isPlaceholderFamilyName(family['name'] as String?)) {
+          tx.update(famRef, {'name': defaultFamilyName(name)});
+        }
+        if (member != null &&
+            isPlaceholderParentName(member['displayName'] as String?)) {
+          tx.update(memberRef, {'displayName': name});
+        }
+      }
+      if (isPlaceholderParentName(user['displayName'] as String?)) {
+        tx.set(uRef, {'displayName': name}, SetOptions(merge: true));
+      }
+    });
   }
 }

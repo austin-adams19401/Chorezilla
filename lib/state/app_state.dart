@@ -2,6 +2,7 @@ library;
 
 // lib/state/app_state.dart
 import 'dart:async';
+import 'package:chorezilla/logic/parent_name.dart';
 import 'package:chorezilla/logic/streak_badges.dart';
 import 'package:chorezilla/models/award.dart';
 import 'package:chorezilla/models/undo_ledger.dart';
@@ -146,6 +147,7 @@ class AppState extends ChangeNotifier {
   bool _familyLoaded = false;
   bool _membersLoaded = false;
   bool _subscriptionSynced = false;
+  bool _parentNameRepaired = false;
 
   // Parent PIN state: whether one is set, plus a legacy hash until it is migrated.
   String? _parentPinHash;

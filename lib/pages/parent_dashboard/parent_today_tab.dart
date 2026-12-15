@@ -36,6 +36,7 @@ class _ParentTodayTabState extends State<ParentTodayTab> {
     // Placeholder if we want to reintroduce preferences later
     final p = await SharedPreferences.getInstance();
     p.getString(_prefsKey); // read once so we don't re-load every build
+    if (!mounted) return;
     setState(() {
       _loadedPref = true;
     });

@@ -30,6 +30,7 @@ class _ForgotPasswordPageState extends State<ForgotPasswordPage> {
       await FirebaseAuth.instance.sendPasswordResetEmail(email: _email.text.trim());
       if (mounted) setState(() { _sent = true; });
     } on FirebaseAuthException catch (e) {
+      if (!mounted) return;
       setState(() { _error = e.message ?? 'Something went wrong. Please try again.'; });
     } finally {
       if (mounted) setState(() { _busy = false; });

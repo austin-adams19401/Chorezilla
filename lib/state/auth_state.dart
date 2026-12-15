@@ -90,6 +90,7 @@ extension AppStateAuth on AppState {
           .join(' ');
       if (displayName.isNotEmpty) {
         await userCred.user?.updateDisplayName(displayName);
+        await applyParentName(displayName);
       }
     }
 
@@ -145,6 +146,32 @@ extension AppStateAuth on AppState {
       await _startFamilyStreams(_familyId!);
     }
     _notifyStateChanged();
+  }
+
+  /// Saves the parent's real name once it is known.
+  ///
+  /// The auth listener creates the family as soon as the account exists, which
+  /// can be before the name is set, so the docs may say "Parent". A failure
+  /// must not block sign-up: the next launch tries again.
+  Future<void> applyParentName(String name) async {
+    final uid = auth.currentUser?.uid;
+    final trimmed = name.trim();
+    if (uid == null || isPlaceholderParentName(trimmed)) return;
+
+    try {
+      await repo.replacePlaceholderParentName(uid, trimmed);
+    } catch (e) {
+      debugPrint('Failed to save parent name: $e');
+      return;
+    }
+
+    final profile = _user;
+    if (profile != null &&
+        profile.id == uid &&
+        isPlaceholderParentName(profile.displayName)) {
+      _user = profile.copyWith(displayName: trimmed);
+      _notifyStateChanged();
+    }
   }
 
   // Invite helpers
