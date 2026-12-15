@@ -15,6 +15,7 @@ import 'package:chorezilla/pages/parent_dashboard/parent_dashboard.dart';
 import 'package:chorezilla/themes/app_theme.dart';
 
 //Flutter libraries
+import 'dart:async';
 import 'dart:ui';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
@@ -27,6 +28,7 @@ import 'package:chorezilla/firebase_options.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
 //App State
+import 'package:chorezilla/models/common.dart';
 import 'package:chorezilla/state/app_state.dart';
 import 'package:chorezilla/services/purchase_service.dart';
 import 'package:chorezilla/services/sprite_cache_service.dart';
@@ -121,6 +123,31 @@ class Chorezilla extends StatelessWidget {
   }
 }
 
+/// Takes a parent to the screen a tapped notification is about.
+///
+/// Returns to the first route instead of pushing the dashboard, so AuthGate
+/// still decides on login, setup, and kid view. [navigator] is passed in
+/// because the tap handler sits above the app's Navigator.
+@visibleForTesting
+void openNotification(
+  Map<String, dynamic> data, {
+  required AppState app,
+  required NavigatorState? navigator,
+}) {
+  final type = data['type'];
+  if (type != 'assignment_review' && type != 'reward_out_of_stock') return;
+
+  // Leaving kid view needs the parent PIN, so a tap there only opens the app.
+  if (app.viewMode == AppViewMode.kid) return;
+
+  if (type == 'assignment_review') {
+    app.setAssignmentReviewIntent(
+      assignmentId: data['assignmentId'] as String? ?? '',
+    );
+  }
+  navigator?.popUntil((route) => route.isFirst);
+}
+
 class NotificationTapHandler extends StatefulWidget {
   const NotificationTapHandler({super.key, required this.child});
 
@@ -131,54 +158,33 @@ class NotificationTapHandler extends StatefulWidget {
 }
 
 class _NotificationTapHandlerState extends State<NotificationTapHandler> {
-  bool _initialized = false;
+  StreamSubscription<RemoteMessage>? _openedSub;
 
   @override
   void initState() {
     super.initState();
-    _setupNotificationListeners();
+    // App was in the background and the user tapped the notification.
+    _openedSub = FirebaseMessaging.onMessageOpenedApp.listen(_handleTap);
+    _handleLaunchMessage();
   }
 
-  Future<void> _setupNotificationListeners() async {
-    if (_initialized) return;
-    _initialized = true;
-
-    // 1) If the app was launched by tapping a notification (cold start)
-    final initialMessage = await FirebaseMessaging.instance.getInitialMessage();
-    if (initialMessage != null) {
-      _handleNotificationTap(initialMessage);
-    }
-
-    // 2) If the app was in background and the user tapped the notification
-    FirebaseMessaging.onMessageOpenedApp.listen(_handleNotificationTap);
+  /// App was launched by tapping a notification (cold start).
+  Future<void> _handleLaunchMessage() async {
+    final message = await FirebaseMessaging.instance.getInitialMessage();
+    if (!mounted || message == null) return;
+    _handleTap(message);
   }
 
-  void _handleNotificationTap(RemoteMessage message) {
-    final data = message.data;
-    final type = data['type'];
+  void _handleTap(RemoteMessage message) => openNotification(
+    message.data,
+    app: context.read<AppState>(),
+    navigator: _rootNavigatorKey.currentState,
+  );
 
-    if (type == 'assignment_review') {
-      final assignmentId = data['assignmentId'] ?? '';
-      final familyId = data['familyId'];
-
-      debugPrint(
-        'NotificationTapHandler: assignment_review tapped (family=$familyId, assignment=$assignmentId)',
-      );
-
-      final app = context.read<AppState>();
-      if (assignmentId.isNotEmpty) {
-        app.setAssignmentReviewIntent(assignmentId: assignmentId);
-      }
-
-      Navigator.of(
-        context,
-      ).pushNamedAndRemoveUntil('/parent', (route) => false);
-    } else if (type == 'reward_out_of_stock') {
-      debugPrint('NotificationTapHandler: reward_out_of_stock tapped');
-      Navigator.of(
-        context,
-      ).pushNamedAndRemoveUntil('/parent', (route) => false);
-    }
+  @override
+  void dispose() {
+    _openedSub?.cancel();
+    super.dispose();
   }
 
   @override
