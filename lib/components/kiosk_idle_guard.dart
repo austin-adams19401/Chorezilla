@@ -378,34 +378,21 @@ class KioskIdleHold extends StatefulWidget {
 
 class _KioskIdleHoldState extends State<KioskIdleHold> {
   KioskIdleController? _controller;
-  bool _holding = false;
-  Timer? _cap;
+  void Function()? _release;
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
     final next = KioskIdleScope.maybeOf(context);
     if (identical(next, _controller)) return;
-    _release();
+    _release?.call();
     _controller = next;
-    if (next == null) return;
-    next.pause();
-    _holding = true;
-    _cap = Timer(widget.maxPause, _release);
-  }
-
-  void _release() {
-    _cap?.cancel();
-    _cap = null;
-    if (!_holding) return;
-    _holding = false;
-    _controller?.resume();
+    _release = next?.hold(widget.maxPause);
   }
 
   @override
   void dispose() {
-    _release();
-    _controller = null;
+    _release?.call();
     super.dispose();
   }
 

@@ -64,11 +64,9 @@ class _KidDashboardPageState extends State<KidDashboardPage>
   int _burstCoins = 0;
   int _burstXp = 0;
 
-  /// Photo capture / upload. Released before completion dialogs so their
-  /// 12 second cap is not stuck behind this hold.
-  KioskIdleController? _captureIdle;
-  bool _captureHeld = false;
-  Timer? _captureCap;
+  /// Idle-clock releases for photos taken here. Two chores can overlap, so each
+  /// one releases only its own. Calling a used release does nothing.
+  final List<void Function()> _captureReleases = [];
 
   bool get _rewardAnimPlaying =>
       _showConfetti || _showChoreConfetti || _showRewardBurst;
@@ -127,7 +125,9 @@ class _KidDashboardPageState extends State<KidDashboardPage>
 
   @override
   void dispose() {
-    _resumeCapture();
+    for (final release in _captureReleases) {
+      release();
+    }
     _todayAssignmentsSub?.cancel();
     if (_watchingMemberId != null) {
       _app.stopKidStreams(_watchingMemberId!);
@@ -712,6 +712,7 @@ class _KidDashboardPageState extends State<KidDashboardPage>
     }
 
     setState(() => _busyIds.add(a.id));
+    void Function()? releaseCapture;
 
     try {
       File? file;
@@ -744,7 +745,13 @@ class _KidDashboardPageState extends State<KidDashboardPage>
               ? ImageSource.camera
               : ImageSource.gallery;
 
-          _pauseCapture();
+          // The camera, gallery, and upload sit with no touches. Freeze the
+          // kiosk clock until they finish, or the cap if the picker hangs.
+          if (!mounted) return;
+          releaseCapture = KioskIdleScope.maybeOf(
+            context,
+          )?.hold(KioskIdleController.defaultTimeout);
+          if (releaseCapture != null) _captureReleases.add(releaseCapture);
           final picked = await _imagePicker.pickImage(
             source: source,
             imageQuality: 75,
@@ -786,7 +793,7 @@ class _KidDashboardPageState extends State<KidDashboardPage>
 
       // Drop the capture hold before completion and unlock dialogs. Those
       // dialogs pause on their own, and only for [KioskIdleHold.defaultMaxPause].
-      _resumeCapture();
+      releaseCapture?.call();
 
       // Existing completion logic (status, XP, coins, streaks, etc.)
       final earned = await app.completeAssignment(a.id);
@@ -865,32 +872,9 @@ class _KidDashboardPageState extends State<KidDashboardPage>
         context,
       ).showSnackBar(SnackBar(content: Text('Error: $e')));
     } finally {
-      _resumeCapture();
+      releaseCapture?.call();
       if (mounted) setState(() => _busyIds.remove(a.id));
     }
-  }
-
-  /// Camera, gallery, and the upload that follows leave the Flutter tree
-  /// (or sit with no touches). Freeze the kiosk clock until that finishes,
-  /// but not past [KioskIdleController.defaultTimeout] if the picker hangs.
-  void _pauseCapture() {
-    if (_captureHeld) return;
-    final idle = KioskIdleScope.maybeOf(context);
-    if (idle == null) return;
-    idle.pause();
-    _captureIdle = idle;
-    _captureHeld = true;
-    _captureCap?.cancel();
-    _captureCap = Timer(KioskIdleController.defaultTimeout, _resumeCapture);
-  }
-
-  void _resumeCapture() {
-    _captureCap?.cancel();
-    _captureCap = null;
-    if (!_captureHeld) return;
-    _captureHeld = false;
-    _captureIdle?.resume();
-    _captureIdle = null;
   }
 
   /// Camera, gallery, or — when the chore does not require a photo — skip.

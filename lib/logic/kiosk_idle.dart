@@ -1,3 +1,5 @@
+import 'dart:async';
+
 /// Idle clock for shared-device kid view.
 ///
 /// The profile grid ("Who's using Chorezilla?") stays up until a kid opens
@@ -185,6 +187,24 @@ class KioskIdleController {
     _deadline = _clock().add(left);
     _warning = left <= warningLead;
     _notify();
+  }
+
+  /// Pauses until the returned callback runs, or for at most [maxPause].
+  ///
+  /// Each caller releases only its own pause, and only once, so a late release
+  /// cannot cut short a pause that someone else has started since.
+  void Function() hold(Duration maxPause) {
+    pause();
+    Timer? cap;
+    void release() {
+      if (cap == null) return;
+      cap!.cancel();
+      cap = null;
+      resume();
+    }
+
+    cap = Timer(maxPause, release);
+    return release;
   }
 
   /// True once, when the idle time has elapsed and the device should leave

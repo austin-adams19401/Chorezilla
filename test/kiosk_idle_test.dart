@@ -109,6 +109,36 @@ void main() {
       expect(idle.tick(), isFalse);
     });
 
+    testWidgets('a used release does not unpause a later photo', (
+      tester,
+    ) async {
+      idle.startSession();
+      final releaseFirst = idle.hold(const Duration(minutes: 2));
+      releaseFirst();
+      expect(idle.isPaused, isFalse);
+
+      final releaseSecond = idle.hold(const Duration(minutes: 2));
+      releaseFirst();
+      expect(idle.isPaused, isTrue);
+
+      releaseSecond();
+      expect(idle.isPaused, isFalse);
+    });
+
+    testWidgets('a hold ends at its cap and a late release does nothing', (
+      tester,
+    ) async {
+      idle.startSession();
+      final releaseFirst = idle.hold(const Duration(minutes: 2));
+      await tester.pump(const Duration(minutes: 2));
+      expect(idle.isPaused, isFalse);
+
+      final releaseSecond = idle.hold(const Duration(minutes: 2));
+      releaseFirst();
+      expect(idle.isPaused, isTrue);
+      releaseSecond();
+    });
+
     test(
       'missing preference stays at 2 minutes and zero turns the clock off',
       () {
