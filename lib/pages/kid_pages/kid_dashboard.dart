@@ -23,6 +23,7 @@ import 'package:chorezilla/data/chorezilla_repo.dart';
 import 'package:chorezilla/logic/bonus_claim.dart';
 import 'package:chorezilla/logic/kiosk_idle.dart';
 import 'package:chorezilla/logic/photo_proof.dart';
+import 'package:chorezilla/logic/required_chores.dart';
 import 'package:chorezilla/services/subscription_service.dart';
 
 import 'package:chorezilla/state/app_state.dart';
@@ -79,11 +80,6 @@ class _KidDashboardPageState extends State<KidDashboardPage>
   List<Assignment> _todayAssignmentsForKid = [];
   List<Assignment> _todayAllFamilyAssignments = [];
   bool _todayAssignmentsBootstrapped = false;
-
-  // Silent Ninja: track required chores completed in this session.
-  int _sessionRequiredTotal = 0;
-  int _sessionRequiredCompleted = 0;
-  bool _silentNinjaTriggered = false;
 
   @override
   void initState() {
@@ -160,11 +156,6 @@ class _KidDashboardPageState extends State<KidDashboardPage>
     _watchingMemberId = member.id;
     _lastSeenLevel = null;
 
-    // Reset Silent Ninja session tracking for the new member.
-    _sessionRequiredTotal = 0;
-    _sessionRequiredCompleted = 0;
-    _silentNinjaTriggered = false;
-
     // Start AppState-level kid streams (for rewards, etc.)
     _app.startKidStreams(member.id);
 
@@ -190,14 +181,6 @@ class _KidDashboardPageState extends State<KidDashboardPage>
 
       if (!mounted) return;
       setState(() {
-        // On first load, snapshot how many required chores need to be done
-        // so we can track Silent Ninja progress for this session.
-        if (!_todayAssignmentsBootstrapped) {
-          _sessionRequiredTotal =
-              filtered.where((a) => !a.bonus && a.status == AssignmentStatus.assigned).length;
-          _sessionRequiredCompleted = 0;
-          _silentNinjaTriggered = false;
-        }
         _todayAllFamilyAssignments = all;
         _todayAssignmentsForKid = filtered;
         _todayAssignmentsBootstrapped = true;
@@ -301,11 +284,7 @@ class _KidDashboardPageState extends State<KidDashboardPage>
     final allForKid = _todayAssignmentsForKid;
 
     final requiredTodos =
-        allForKid
-            .where(
-              (a) => a.bonus != true && a.status == AssignmentStatus.assigned,
-            )
-            .toList()
+        allForKid.where(isRequiredTodo).toList()
           ..sort(_byDueThenTitle);
 
     final bonusTodos =
@@ -811,17 +790,6 @@ class _KidDashboardPageState extends State<KidDashboardPage>
         return;
       }
 
-      // Track Silent Ninja progress (required chores only).
-      bool silentNinja = false;
-      if (!a.bonus && !_silentNinjaTriggered) {
-        _sessionRequiredCompleted++;
-        if (_sessionRequiredTotal > 0 &&
-            _sessionRequiredCompleted >= _sessionRequiredTotal) {
-          _silentNinjaTriggered = true;
-          silentNinja = true;
-        }
-      }
-
       final todaysAssignments = app.getTodaysAssignmentsForMember(a.memberId);
       final badgeEvents = await app.checkAndAwardBadgesForKid(
         a.memberId,
@@ -839,7 +807,10 @@ class _KidDashboardPageState extends State<KidDashboardPage>
 
       final newTitles = await app.checkAndAwardAchievementTitlesForKid(
         a.memberId,
-        silentNinja: silentNinja,
+        silentNinja: isSilentNinjaEarned(
+          todays: _todayAssignmentsForKid,
+          justCompleted: a,
+        ),
       );
 
       if (!mounted) return;
@@ -1441,7 +1412,7 @@ class _TodoList extends StatelessWidget {
                                         strokeWidth: 2,
                                       ),
                                     )
-                                  : const Text('Mark done'),
+                                  : Text(isRejected ? 'Try again' : 'Mark done'),
                             ),
                     );
                   }, childCount: items.length),
