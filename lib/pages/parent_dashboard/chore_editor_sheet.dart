@@ -3,6 +3,7 @@ import 'package:chorezilla/constants/default_chores.dart';
 import 'package:chorezilla/models/chore.dart';
 import 'package:chorezilla/models/family.dart';
 import 'package:chorezilla/models/recurrance.dart';
+import 'package:chorezilla/logic/free_tier_counts.dart';
 import 'package:chorezilla/services/subscription_service.dart';
 import 'package:chorezilla/state/app_state.dart';
 import 'package:flutter/material.dart';
@@ -460,8 +461,7 @@ class _ChoreEditorSheetState extends State<ChoreEditorSheet> {
     // Gate: check custom chore limit for new chores that aren't from a template
     if (widget.chore == null && !_titleMatchesDefault(title)) {
       final app = context.read<AppState>();
-      final customChoreCount =
-          app.chores.where((c) => c.isCustom).length;
+      final customChoreCount = freeTierCustomChoreCount(app.chores);
       if (!SubscriptionService.canAddCustomChore(
         app.family,
         customChoreCount,

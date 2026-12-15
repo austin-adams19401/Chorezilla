@@ -94,6 +94,7 @@ class _LoginPageState extends State<LoginPage> {
         'too-many-requests' => 'Too many failed attempts. Please try again later.',
         _ => e.message ?? 'Sign in failed. Please try again.',
       };
+      if (!mounted) return;
       setState(() { _error = msg; });
     } finally {
       if (mounted) setState(() { _busy = false; });

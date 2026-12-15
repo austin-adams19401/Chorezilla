@@ -1,4 +1,5 @@
 import 'package:chorezilla/components/premium_upgrade_sheet.dart';
+import 'package:chorezilla/logic/free_tier_counts.dart';
 import 'package:chorezilla/logic/starter_chores.dart';
 import 'package:chorezilla/models/common.dart';
 import 'package:chorezilla/models/member.dart';
@@ -197,7 +198,7 @@ class _StarterPackPageState extends State<StarterPackPage> {
           if (schedule.memberId == widget.memberId && schedule.active)
             schedule.choreId,
       },
-      currentCustomChoreCount: app.chores.where((chore) => chore.isCustom).length,
+      currentCustomChoreCount: freeTierCustomChoreCount(app.chores),
       isPremium: SubscriptionService.isPremium(app.family),
       freeCustomChoreLimit: SubscriptionLimits.freeCustomChores,
     );

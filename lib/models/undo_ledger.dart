@@ -1,4 +1,5 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:chorezilla/components/leveling.dart';
 import 'package:chorezilla/models/chore.dart';
 
 /// Member fields a completion may increment by a stored delta.
@@ -153,6 +154,7 @@ Map<String, dynamic> mergeUndoLedger(
     'reversed',
     'totalChoresCompleted',
     'badgeCoins',
+    'badgeCoinsReversed',
     'streak',
     'dayMarker',
     'counters',
@@ -307,8 +309,12 @@ CompletionUndo memberFieldsForUndo({
             : 1);
   final badgeCoins = ledgerMap == null ? 0 : _nonNeg(ledgerMap['badgeCoins']);
 
+  final xpAfter = _clamp0(_intField(member, 'xp') - _nonNeg(xpToRevert));
   final fields = <String, int>{
-    'xp': _clamp0(_intField(member, 'xp') - _nonNeg(xpToRevert)),
+    'xp': xpAfter,
+    // Stored level follows XP. Leaving the old level in place means an undone
+    // level-up never crosses that level again, so it does not celebrate.
+    'level': levelInfoForXp(xpAfter).level,
     'coins': _clamp0(
       _intField(member, 'coins') - _nonNeg(choreCoinsToRevert) - badgeCoins,
     ),
@@ -364,6 +370,41 @@ CompletionUndo memberFieldsForUndo({
     badgeCoins: badgeCoins,
     totalChoresDelta: totalDelta,
   );
+}
+
+/// Coins left after rejecting a photo-proof chore.
+///
+/// The badge pass grants coins when the kid submits and records the amount
+/// on the assignment. Reject subtracts that amount. The badge stays unlocked,
+/// so a later redo does not pay it a second time unless [badgeCoinsToGrant]
+/// restores a grant that reject already took back. A ledger already marked
+/// `badgeCoinsReversed` is left alone.
+int coinsAfterBadgeReject({
+  required int currentCoins,
+  required Object? ledger,
+}) {
+  if (ledger is! Map || ledger['badgeCoinsReversed'] == true) {
+    return currentCoins;
+  }
+  return _clamp0(currentCoins - _nonNeg(ledger['badgeCoins']));
+}
+
+/// Coins this badge pass should add.
+///
+/// New unlocks pay their bonus. A redo after reject also pays the amount
+/// reject took back, including when this pass unlocks a different badge.
+/// Those coins are not part of [newlyEarnedCoins], because the earlier badge
+/// is already owned.
+int badgeCoinsToGrant({
+  required int newlyEarnedCoins,
+  required Object? existingLedger,
+}) {
+  var restored = 0;
+  if (existingLedger is Map && existingLedger['badgeCoinsReversed'] == true) {
+    restored = _nonNeg(existingLedger['badgeCoins']);
+  }
+  final earned = newlyEarnedCoins < 0 ? 0 : newlyEarnedCoins;
+  return earned + restored;
 }
 
 bool _sameInt(Object? memberValue, Object? wrote) {

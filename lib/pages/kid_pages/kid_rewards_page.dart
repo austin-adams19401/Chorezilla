@@ -58,6 +58,7 @@ class _KidRewardsPageState extends State<KidRewardsPage>
     final cutoff = DateTime.now().subtract(const Duration(days: 30));
     final hasRestock = app.rewards.any(
       (r) =>
+          r.active &&
           r.restockedAt != null &&
           r.restockedAt!.isAfter(cutoff) &&
           purchasedRewardIds.contains(r.id),
@@ -108,7 +109,7 @@ class _KidRewardsPageState extends State<KidRewardsPage>
     }
 
     final allRedemptions = app.rewardRedemptionsForKid(member.id);
-    final rewards = [...app.rewards]
+    final rewards = [...app.rewards.where((r) => r.active)]
       ..sort((a, b) => a.coinCost.compareTo(b.coinCost));
 
     // Build a lookup so we can check restockedAt per reward.

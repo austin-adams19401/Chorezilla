@@ -334,9 +334,9 @@ class _KidDashboardPageState extends State<KidDashboardPage>
 
       // 🔹 BONUS CHORES: which bonus chores are still available for this kid today?
       final allChores = app.chores;
-      final allBonusChores = allChores.where(
-    (c) => c.active && (c.bonusOnly == true),
-  );
+      final allBonusChores = member.isAwayOnDate(DateTime.now())
+          ? const Iterable<Chore>.empty()
+          : allChores.where((c) => c.active && (c.bonusOnly == true));
 
   // Chores this kid already has today. A rejected bonus can be claimed again.
   final takenChoreIds = allForKid
@@ -789,7 +789,20 @@ class _KidDashboardPageState extends State<KidDashboardPage>
       _resumeCapture();
 
       // Existing completion logic (status, XP, coins, streaks, etc.)
-      await app.completeAssignment(a.id);
+      final earned = await app.completeAssignment(a.id);
+      if (!earned) {
+        if (!mounted) return;
+        if (app.members
+            .where((m) => m.id == a.memberId)
+            .any((m) => m.isAwayOnDate(a.due ?? DateTime.now()))) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(
+              content: Text('Chores are excused while you\'re away.'),
+            ),
+          );
+        }
+        return;
+      }
 
       // Track Silent Ninja progress (required chores only).
       bool silentNinja = false;
@@ -963,11 +976,22 @@ class _KidDashboardPageState extends State<KidDashboardPage>
 
     if (currentLevel > baseline) {
       _lastSeenLevel = currentLevel;
+      final crossed = levelsCrossed(fromLevel: baseline, toLevel: currentLevel);
 
-      WidgetsBinding.instance.addPostFrameCallback((_) {
+      WidgetsBinding.instance.addPostFrameCallback((_) async {
         if (!mounted) return;
-        _triggerLevelUpCelebration(member, info);
+        for (final level in crossed) {
+          if (!mounted) return;
+          final shown = level == currentLevel
+              ? info
+              : levelInfoForXp(xpForLevel(level));
+          await _triggerLevelUpCelebration(member, shown);
+        }
       });
+    } else if (currentLevel < baseline) {
+      // Undo lowered XP. Remember the lower level so the next climb
+      // celebrates again, including a level that was already celebrated.
+      _lastSeenLevel = currentLevel;
     } else {
       _lastSeenLevel = baseline;
     }
@@ -997,14 +1021,17 @@ class _KidDashboardPageState extends State<KidDashboardPage>
     final lvlTitle = titleForLevel(info.level);
     CosmeticItem? grantedCosmetic;
 
+    try {
     if (!simulate) {
       await app.updateMember(member.id, {'level': info.level});
 
-      // Award the level title (titles are the only cosmetics clients may add).
-      if (lvlTitle != null &&
-          !member.ownedCosmetics.contains(lvlTitle.id)) {
-        final updatedOwned = [...member.ownedCosmetics, lvlTitle.id];
-        await app.updateMember(member.id, {'ownedCosmetics': updatedOwned});
+      // Titles are the only cosmetics the client may add. arrayUnion adds
+      // this level's title without replacing the list, so a server-granted
+      // cosmetic or an earlier level in this jump is not dropped.
+      if (lvlTitle != null && !member.ownedCosmetics.contains(lvlTitle.id)) {
+        await app.updateMember(member.id, {
+          'ownedCosmetics': FieldValue.arrayUnion([lvlTitle.id]),
+        });
       }
 
       // Paid cosmetics are granted by the server so the client cannot pick them.
@@ -1027,9 +1054,9 @@ class _KidDashboardPageState extends State<KidDashboardPage>
           (app.family?.isPremium ?? false) &&
           !member.unlockedAnimations.contains(animUnlock)) {
         try {
-          final updated = List<String>.from(member.unlockedAnimations)
-            ..add(animUnlock);
-          app.updateMember(member.id, {'unlockedAnimations': updated});
+          await app.updateMember(member.id, {
+            'unlockedAnimations': FieldValue.arrayUnion([animUnlock]),
+          });
         } catch (_) {
           // ignore
         }
@@ -1249,14 +1276,17 @@ class _KidDashboardPageState extends State<KidDashboardPage>
       },
     );
 
-    if (!mounted) return;
-
-    // 3) STOP CONFETTI AFTER DIALOG CLOSES
-    setState(() {
-      _showConfetti = false;
-    });
-    _confettiController.stop();
-    _celebrationActive = false;
+    } finally {
+      // Clear even when this level returns early, so the next level in a
+      // jump is not skipped.
+      _celebrationActive = false;
+      _confettiController.stop();
+      if (mounted) {
+        setState(() {
+          _showConfetti = false;
+        });
+      }
+    }
   }
 
   // ---- Helpers --------------------------------------------------------------
