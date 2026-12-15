@@ -92,6 +92,21 @@ void main() {
     expect(app.pendingNavTarget, 'parent_approve');
   });
 
+  test('a cold start tap is dropped once kid view is restored', () async {
+    SharedPreferences.setMockInitialValues({'viewMode': 'kid'});
+    tapNotification(_review);
+    await app.loadViewMode();
+    expect(app.viewMode, AppViewMode.kid);
+    expect(app.pendingNavTarget, isNull);
+  });
+
+  test('a cold start tap survives restoring parent view', () async {
+    SharedPreferences.setMockInitialValues({'viewMode': 'parent'});
+    tapNotification(_review);
+    await app.loadViewMode();
+    expect(app.pendingNavTarget, 'parent_approve');
+  });
+
   group('Chores tab', () {
     // Same wiring as ParentDashboardPage.
     Future<void> pumpTab(WidgetTester tester) => tester.pumpWidget(

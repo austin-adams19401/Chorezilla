@@ -34,6 +34,9 @@ extension AppStateUi on AppState {
 
     if (v == 'kid') {
       _viewMode = AppViewMode.kid;
+      // A notification that launched the app can be handled before this loads.
+      // Kid view never uses the request, so it would surprise the parent later.
+      clearNavIntent();
     } else {
       _viewMode = AppViewMode.parent;
     }
