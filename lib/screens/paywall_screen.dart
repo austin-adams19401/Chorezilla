@@ -1,3 +1,5 @@
+import 'package:chorezilla/components/kiosk_idle_guard.dart';
+import 'package:chorezilla/logic/kiosk_idle.dart';
 import 'package:chorezilla/services/backend_functions.dart';
 import 'package:chorezilla/services/purchase_service.dart';
 import 'package:chorezilla/state/app_state.dart';
@@ -34,6 +36,7 @@ class _PaywallScreenState extends State<PaywallScreen> {
   _Plan _selected = _Plan.yearly;
   bool _loading = true;
   bool _purchasing = false;
+  KioskIdleController? _purchaseIdle;
   bool _offeringsLoaded = false;
   String? _error;
 
@@ -82,6 +85,20 @@ class _PaywallScreenState extends State<PaywallScreen> {
     }
   }
 
+  void _pauseForPurchase() {
+    if (_purchaseIdle != null) return;
+    final idle = KioskIdleScope.maybeOf(context);
+    if (idle == null) return;
+    idle.pause();
+    _purchaseIdle = idle;
+  }
+
+  void _resumePurchase() {
+    final idle = _purchaseIdle;
+    _purchaseIdle = null;
+    idle?.resume();
+  }
+
   Future<void> _purchase() async {
     final pkg = switch (_selected) {
       _Plan.monthly => _monthlyPkg,
@@ -90,6 +107,7 @@ class _PaywallScreenState extends State<PaywallScreen> {
     };
 
     setState(() => _purchasing = true);
+    _pauseForPurchase();
     AnalyticsService.logPremiumPurchaseStarted();
 
     try {
@@ -145,12 +163,14 @@ class _PaywallScreenState extends State<PaywallScreen> {
       if (!mounted) return;
       setState(() => _error = e.toString());
     } finally {
+      _resumePurchase();
       if (mounted) setState(() => _purchasing = false);
     }
   }
 
   Future<void> _restore() async {
     setState(() => _purchasing = true);
+    _pauseForPurchase();
     try {
       final info = await Purchases.restorePurchases();
       final hasPremium =
@@ -184,8 +204,15 @@ class _PaywallScreenState extends State<PaywallScreen> {
     } catch (e) {
       if (mounted) setState(() => _error = e.toString());
     } finally {
+      _resumePurchase();
       if (mounted) setState(() => _purchasing = false);
     }
+  }
+
+  @override
+  void dispose() {
+    _resumePurchase();
+    super.dispose();
   }
 
   @override

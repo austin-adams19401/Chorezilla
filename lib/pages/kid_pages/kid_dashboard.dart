@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:chorezilla/components/badge_unlock_dialog.dart';
+import 'package:chorezilla/components/kiosk_idle_guard.dart';
 import 'package:chorezilla/components/leveling.dart';
 import 'package:chorezilla/components/title_unlock_dialog.dart';
 import 'package:chorezilla/models/zilla_animations.dart';
@@ -20,6 +21,7 @@ import 'package:provider/provider.dart';
 
 import 'package:chorezilla/data/chorezilla_repo.dart';
 import 'package:chorezilla/logic/bonus_claim.dart';
+import 'package:chorezilla/logic/kiosk_idle.dart';
 import 'package:chorezilla/logic/photo_proof.dart';
 import 'package:chorezilla/services/subscription_service.dart';
 
@@ -61,6 +63,13 @@ class _KidDashboardPageState extends State<KidDashboardPage>
   bool _showRewardBurst = false;
   int _burstCoins = 0;
   int _burstXp = 0;
+
+  /// Idle-clock releases for photos taken here. Two chores can overlap, so each
+  /// one releases only its own. Calling a used release does nothing.
+  final List<void Function()> _captureReleases = [];
+
+  bool get _rewardAnimPlaying =>
+      _showConfetti || _showChoreConfetti || _showRewardBurst;
 
   // image picker for photo proof
   final ImagePicker _imagePicker = ImagePicker();
@@ -116,6 +125,9 @@ class _KidDashboardPageState extends State<KidDashboardPage>
 
   @override
   void dispose() {
+    for (final release in _captureReleases) {
+      release();
+    }
     _todayAssignmentsSub?.cancel();
     if (_watchingMemberId != null) {
       _app.stopKidStreams(_watchingMemberId!);
@@ -211,7 +223,9 @@ class _KidDashboardPageState extends State<KidDashboardPage>
       await showDialog<void>(
         context: context,
         barrierDismissible: true,
-        builder: (_) => BadgeUnlockDialog(event: event),
+        builder: (_) => KioskIdleHold(
+          child: BadgeUnlockDialog(event: event),
+        ),
       );
     }
   }
@@ -223,7 +237,9 @@ class _KidDashboardPageState extends State<KidDashboardPage>
       await showDialog<void>(
         context: context,
         barrierDismissible: true,
-        builder: (_) => TitleUnlockDialog(title: title),
+        builder: (_) => KioskIdleHold(
+          child: TitleUnlockDialog(title: title),
+        ),
       );
     }
   }
@@ -421,6 +437,14 @@ class _KidDashboardPageState extends State<KidDashboardPage>
         top: false,
         child: Stack(
         children: [
+          if (_rewardAnimPlaying)
+            const Positioned(
+              left: 0,
+              top: 0,
+              width: 0,
+              height: 0,
+              child: KioskIdleHold(child: SizedBox.shrink()),
+            ),
           // Background layer: either equipped image or fallback gradient
           Container(
             decoration: backgroundAsset != null
@@ -688,6 +712,7 @@ class _KidDashboardPageState extends State<KidDashboardPage>
     }
 
     setState(() => _busyIds.add(a.id));
+    void Function()? releaseCapture;
 
     try {
       File? file;
@@ -720,6 +745,13 @@ class _KidDashboardPageState extends State<KidDashboardPage>
               ? ImageSource.camera
               : ImageSource.gallery;
 
+          // The camera, gallery, and upload sit with no touches. Freeze the
+          // kiosk clock until they finish, or the cap if the picker hangs.
+          if (!mounted) return;
+          releaseCapture = KioskIdleScope.maybeOf(
+            context,
+          )?.hold(KioskIdleController.defaultTimeout);
+          if (releaseCapture != null) _captureReleases.add(releaseCapture);
           final picked = await _imagePicker.pickImage(
             source: source,
             imageQuality: 75,
@@ -758,6 +790,11 @@ class _KidDashboardPageState extends State<KidDashboardPage>
       } else if (photoPolicy.blockCompletionWithoutPhoto) {
         return;
       }
+
+      // Drop the capture hold before completion and unlock dialogs. Those
+      // dialogs pause on their own, and only for [KioskIdleHold.defaultMaxPause].
+      releaseCapture?.call();
+
       // Existing completion logic (status, XP, coins, streaks, etc.)
       final earned = await app.completeAssignment(a.id);
       if (!earned) {
@@ -835,6 +872,7 @@ class _KidDashboardPageState extends State<KidDashboardPage>
         context,
       ).showSnackBar(SnackBar(content: Text('Error: $e')));
     } finally {
+      releaseCapture?.call();
       if (mounted) setState(() => _busyIds.remove(a.id));
     }
   }

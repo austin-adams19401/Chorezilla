@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:chorezilla/components/avatar_cosmetic_widgets.dart';
 import 'package:chorezilla/components/inputs.dart';
+import 'package:chorezilla/components/kiosk_idle_guard.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
@@ -42,6 +43,8 @@ class _KidEditProfilePageState extends State<KidEditProfilePage> {
   }
 
   void _onNameChanged() {
+    // Software keyboards often send text without pointer or hardware-key events.
+    KioskIdleScope.maybeOf(context)?.noteInteraction();
     _nameDebounce?.cancel();
     _nameDebounce = Timer(const Duration(milliseconds: 800), _autoSave);
   }

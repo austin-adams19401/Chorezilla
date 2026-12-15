@@ -9,6 +9,7 @@ import 'package:chorezilla/models/reward.dart';
 import 'package:chorezilla/models/reward_redemption.dart';
 import 'package:chorezilla/models/common.dart';
 import 'package:chorezilla/models/cosmetics.dart';
+import 'package:chorezilla/components/kiosk_idle_guard.dart';
 import 'package:chorezilla/components/loot_box_open_dialog.dart';
 import 'package:chorezilla/components/avatar_cosmetic_widgets.dart';
 import 'package:chorezilla/services/subscription_service.dart';
@@ -887,13 +888,15 @@ class _CosmeticsTabState extends State<_CosmeticsTab> {
       await showDialog<void>(
         context: context,
         barrierDismissible: false,
-        builder: (_) => LootBoxOpenDialog(
-          boxDefinition: box,
-          ownedCosmetics: member.ownedCosmetics,
-          scriptedRolls: rolls.length == 3 ? rolls : null,
-          scriptedItem: CosmeticCatalog.byId(result.wonItemId),
-          scriptedDuplicate: result.isDuplicate,
-          scriptedCoinRefund: result.coinRefund,
+        builder: (_) => KioskIdleHold(
+          child: LootBoxOpenDialog(
+            boxDefinition: box,
+            ownedCosmetics: member.ownedCosmetics,
+            scriptedRolls: rolls.length == 3 ? rolls : null,
+            scriptedItem: CosmeticCatalog.byId(result.wonItemId),
+            scriptedDuplicate: result.isDuplicate,
+            scriptedCoinRefund: result.coinRefund,
+          ),
         ),
       );
     } catch (e) {
