@@ -790,6 +790,12 @@ class _KidDashboardPageState extends State<KidDashboardPage>
         return;
       }
 
+      // Check now: a parent could reject this chore while a badge dialog is up.
+      final silentNinja = isSilentNinjaEarned(
+        todays: _todayAssignmentsForKid,
+        justCompleted: a,
+      );
+
       final todaysAssignments = app.getTodaysAssignmentsForMember(a.memberId);
       final badgeEvents = await app.checkAndAwardBadgesForKid(
         a.memberId,
@@ -807,10 +813,7 @@ class _KidDashboardPageState extends State<KidDashboardPage>
 
       final newTitles = await app.checkAndAwardAchievementTitlesForKid(
         a.memberId,
-        silentNinja: isSilentNinjaEarned(
-          todays: _todayAssignmentsForKid,
-          justCompleted: a,
-        ),
+        silentNinja: silentNinja,
       );
 
       if (!mounted) return;

@@ -687,6 +687,8 @@ Future<void> undoAssignmentCompletion(
 
       tx.update(asnRef, {
         'status': 'rejected',
+        // A redo without a new photo must not send the rejected one again.
+        'proof': null,
         'undoLedger': mergeUndoLedger(raw['undoLedger'], {
           'v': 1,
           'badgeCoinsReversed': true,
