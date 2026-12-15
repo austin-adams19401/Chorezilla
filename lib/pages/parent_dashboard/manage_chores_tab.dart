@@ -23,7 +23,6 @@ class ParentChoresTab extends StatefulWidget {
 class _ParentChoresTabState extends State<ParentChoresTab>
     with SingleTickerProviderStateMixin {
   late final TabController _tabController;
-  bool _clearedIntent = false;
 
   @override
   void initState() {
@@ -39,22 +38,25 @@ class _ParentChoresTabState extends State<ParentChoresTab>
       vsync: this,
       initialIndex: initial,
     );
+    if (initial == 1) _clearIntentAfterFrame();
   }
 
+  /// The dashboard keeps this tab alive, so a notification tapped later shows
+  /// up here as a changed index, not as a new widget.
   @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-
-    // Clear nav intent (if any) once this tab has been built the first time
-    if (!_clearedIntent) {
-      _clearedIntent = true;
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        final app = context.read<AppState>();
-        if (app.pendingNavTarget == 'parent_approve') {
-          app.clearNavIntent();
-        }
-      });
+  void didUpdateWidget(covariant ParentChoresTab oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.initialTabIndex == 1 && oldWidget.initialTabIndex != 1) {
+      _tabController.animateTo(1);
+      _clearIntentAfterFrame();
     }
+  }
+
+  /// Until the intent is cleared, the dashboard keeps forcing the Chores tab.
+  void _clearIntentAfterFrame() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) context.read<AppState>().clearNavIntent();
+    });
   }
 
   @override
