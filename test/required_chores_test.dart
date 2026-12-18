@@ -69,6 +69,22 @@ void main() {
       );
     });
 
+    test(
+      'a chore submitted a moment ago counts before the list catches up',
+      () {
+        final list = [_chore('a'), _chore('b')];
+        expect(earned(list, _chore('b')), isFalse);
+        expect(
+          isSilentNinjaEarned(
+            todays: list,
+            justCompleted: _chore('b'),
+            submittedIds: {'a'},
+          ),
+          isTrue,
+        );
+      },
+    );
+
     test('bonus chores never count toward it or against it', () {
       final bonus = _chore('x', assigned, true);
       expect(earned([_chore('a', completed), bonus], bonus), isFalse);

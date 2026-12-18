@@ -81,6 +81,11 @@ class _KidDashboardPageState extends State<KidDashboardPage>
   List<Assignment> _todayAllFamilyAssignments = [];
   bool _todayAssignmentsBootstrapped = false;
 
+  // Chores submitted here whose new status the stream has not delivered yet.
+  final _submittedIds = <String>{};
+  // Two chores finished together must not both unlock Silent Ninja.
+  bool _silentNinjaRequested = false;
+
   @override
   void initState() {
     super.initState();
@@ -162,6 +167,8 @@ class _KidDashboardPageState extends State<KidDashboardPage>
     // Local "today" stream – same as ParentTodayTab, filtered by memberId
     _todayAssignmentsSub?.cancel();
     _todayAssignmentsBootstrapped = false;
+    _submittedIds.clear();
+    _silentNinjaRequested = false;
     _todayAssignmentsForKid = [];
     _todayAllFamilyAssignments = [];
 
@@ -180,6 +187,11 @@ class _KidDashboardPageState extends State<KidDashboardPage>
       );
 
       if (!mounted) return;
+      // Once the stream shows a submitted chore as done, trust the stream, so
+      // a later rejection counts again.
+      _submittedIds.removeWhere(
+        (id) => !filtered.any((a) => a.id == id && isRequiredTodo(a)),
+      );
       setState(() {
         _todayAllFamilyAssignments = all;
         _todayAssignmentsForKid = filtered;
@@ -791,10 +803,15 @@ class _KidDashboardPageState extends State<KidDashboardPage>
       }
 
       // Check now: a parent could reject this chore while a badge dialog is up.
-      final silentNinja = isSilentNinjaEarned(
-        todays: _todayAssignmentsForKid,
-        justCompleted: a,
-      );
+      final silentNinja =
+          !_silentNinjaRequested &&
+          isSilentNinjaEarned(
+            todays: _todayAssignmentsForKid,
+            justCompleted: a,
+            submittedIds: _submittedIds,
+          );
+      if (!a.bonus) _submittedIds.add(a.id);
+      if (silentNinja) _silentNinjaRequested = true;
 
       final todaysAssignments = app.getTodaysAssignmentsForMember(a.memberId);
       final badgeEvents = await app.checkAndAwardBadgesForKid(
