@@ -24,6 +24,7 @@ class _ParentTodayTabState extends State<ParentTodayTab> {
 
   Stream<List<Assignment>>? _todayStream;
   String? _boundFamilyId;
+  String? _boundDayKey;
   bool _loadedPref = false;
 
   @override
@@ -51,8 +52,11 @@ class _ParentTodayTabState extends State<ParentTodayTab> {
     if (!_loadedPref) {
       _loadPref();
     }
-    if (_boundFamilyId != app.familyId && app.familyId != null) {
+    // Bind again after midnight: the stream filters on the day it started.
+    if (app.familyId != null &&
+        (_boundFamilyId != app.familyId || _boundDayKey != app.todayKey)) {
       _boundFamilyId = app.familyId;
+      _boundDayKey = app.todayKey;
       _todayStream = app.repo.watchAssignmentsDueToday(_boundFamilyId!);
       setState(() {});
     }
