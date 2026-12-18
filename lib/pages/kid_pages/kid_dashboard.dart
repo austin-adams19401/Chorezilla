@@ -82,7 +82,8 @@ class _KidDashboardPageState extends State<KidDashboardPage>
   bool _todayAssignmentsBootstrapped = false;
 
   // Two chores finished together can both report the same new title.
-  final _shownTitleIds = <String>{};
+  // Entries are "memberId:titleId".
+  final _shownTitles = <String>{};
 
   @override
   void initState() {
@@ -165,7 +166,6 @@ class _KidDashboardPageState extends State<KidDashboardPage>
     // Local "today" stream – same as ParentTodayTab, filtered by memberId
     _todayAssignmentsSub?.cancel();
     _todayAssignmentsBootstrapped = false;
-    _shownTitleIds.clear();
     _todayAssignmentsForKid = [];
     _todayAllFamilyAssignments = [];
 
@@ -805,7 +805,7 @@ class _KidDashboardPageState extends State<KidDashboardPage>
           )) {
         try {
           silentNinja = isSilentNinjaEarned(
-            await app.repo.fetchRequiredChores(
+            await app.repo.fetchChoresForDay(
               a.familyId,
               a.memberId,
               a.due ?? DateTime.now(),
@@ -840,7 +840,7 @@ class _KidDashboardPageState extends State<KidDashboardPage>
       if (!mounted) return;
 
       final unseenTitles = newTitles
-          .where((t) => _shownTitleIds.add(t.id))
+          .where((t) => _shownTitles.add('${a.memberId}:${t.id}'))
           .toList();
       if (unseenTitles.isNotEmpty) {
         await _showTitleUnlockDialogs(unseenTitles);
