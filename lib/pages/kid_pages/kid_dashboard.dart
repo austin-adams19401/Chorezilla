@@ -81,7 +81,8 @@ class _KidDashboardPageState extends State<KidDashboardPage>
   List<Assignment> _todayAllFamilyAssignments = [];
   bool _todayAssignmentsBootstrapped = false;
 
-  // Chores submitted here whose new status the stream has not delivered yet.
+  // Chores this screen is submitting right now. The stream may not show
+  // them as done yet.
   final _submittedIds = <String>{};
   // Two chores finished together must not both unlock Silent Ninja.
   bool _silentNinjaRequested = false;
@@ -704,6 +705,7 @@ class _KidDashboardPageState extends State<KidDashboardPage>
 
     setState(() => _busyIds.add(a.id));
     void Function()? releaseCapture;
+    var requestedNinja = false;
 
     try {
       File? file;
@@ -787,6 +789,8 @@ class _KidDashboardPageState extends State<KidDashboardPage>
       releaseCapture?.call();
 
       // Existing completion logic (status, XP, coins, streaks, etc.)
+      // Before the write, so the snapshot that shows it done can clear it.
+      if (!a.bonus) _submittedIds.add(a.id);
       final earned = await app.completeAssignment(a.id);
       if (!earned) {
         if (!mounted) return;
@@ -810,8 +814,7 @@ class _KidDashboardPageState extends State<KidDashboardPage>
             justCompleted: a,
             submittedIds: _submittedIds,
           );
-      if (!a.bonus) _submittedIds.add(a.id);
-      if (silentNinja) _silentNinjaRequested = true;
+      if (silentNinja) _silentNinjaRequested = requestedNinja = true;
 
       final todaysAssignments = app.getTodaysAssignmentsForMember(a.memberId);
       final badgeEvents = await app.checkAndAwardBadgesForKid(
@@ -858,11 +861,16 @@ class _KidDashboardPageState extends State<KidDashboardPage>
         }
       }
     } catch (e) {
+      // The title may not have been saved, so let a later chore ask again.
+      if (requestedNinja) _silentNinjaRequested = false;
       if (!mounted) return;
       ScaffoldMessenger.of(
         context,
       ).showSnackBar(SnackBar(content: Text('Error: $e')));
     } finally {
+      // From here the stream is the only word on this chore, so a later
+      // rejection is never hidden.
+      _submittedIds.remove(a.id);
       releaseCapture?.call();
       if (mounted) setState(() => _busyIds.remove(a.id));
     }
