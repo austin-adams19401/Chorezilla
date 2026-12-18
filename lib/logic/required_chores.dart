@@ -8,6 +8,18 @@ bool isRequiredTodo(Assignment a) =>
     (a.status == AssignmentStatus.assigned ||
         a.status == AssignmentStatus.rejected);
 
+/// Whether the day counts toward the streak: every required chore in
+/// [todays] is completed, counting [completingId] (being completed right
+/// now) as done. Bonus chores are ignored, and a day with no required chores
+/// does not count.
+bool allRequiredChoresDone(List<Assignment> todays, String completingId) {
+  final required = todays.where((a) => !a.bonus);
+  return required.isNotEmpty &&
+      required.every(
+        (a) => a.id == completingId || a.status == AssignmentStatus.completed,
+      );
+}
+
 /// Whether every required chore in [todays] is submitted or completed.
 ///
 /// [todays] must be a fresh read of the kid's day, taken after the chore
