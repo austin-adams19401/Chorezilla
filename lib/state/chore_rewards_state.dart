@@ -751,7 +751,9 @@ extension AppStateWrites on AppState {
         'ensureAssignmentsForTodayCached: awaiting in-flight ensure...',
       );
       await inflight;
-      return;
+      // A run that started just before midnight was for yesterday.
+      if (_ensuredAssignmentsDayKey == dayKey) return;
+      return ensureAssignmentsForTodayCached(force: force);
     }
 
     final future = refreshAssignmentsForToday().then((_) {

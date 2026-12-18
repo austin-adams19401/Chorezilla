@@ -181,12 +181,17 @@ extension AppStateFamilyStreams on AppState {
       _notifyStateChanged();
     }
 
+    // Kids back from a trip first, so they get chores for the new day. A
+    // failure there must not stop the day's chores from being created.
     try {
-      // Kids back from a trip first, so they get chores for the new day.
       await checkAndRestoreReturningKids();
+    } catch (e) {
+      debugPrint('checkDayRollover: restoring away kids failed: $e');
+    }
+    try {
       await ensureAssignmentsForTodayCached();
     } catch (e) {
-      debugPrint('checkDayRollover: $e');
+      debugPrint('checkDayRollover: creating chores failed: $e');
     }
   }
 
