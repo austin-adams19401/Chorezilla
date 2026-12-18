@@ -23,6 +23,7 @@ import 'package:chorezilla/data/chorezilla_repo.dart';
 import 'package:chorezilla/logic/bonus_claim.dart';
 import 'package:chorezilla/logic/kiosk_idle.dart';
 import 'package:chorezilla/logic/photo_proof.dart';
+import 'package:chorezilla/logic/required_chores.dart';
 import 'package:chorezilla/services/subscription_service.dart';
 
 import 'package:chorezilla/state/app_state.dart';
@@ -80,10 +81,9 @@ class _KidDashboardPageState extends State<KidDashboardPage>
   List<Assignment> _todayAllFamilyAssignments = [];
   bool _todayAssignmentsBootstrapped = false;
 
-  // Silent Ninja: track required chores completed in this session.
-  int _sessionRequiredTotal = 0;
-  int _sessionRequiredCompleted = 0;
-  bool _silentNinjaTriggered = false;
+  // Two chores finished together can both report the same new title.
+  // Entries are "memberId:titleId".
+  final _shownTitles = <String>{};
 
   @override
   void initState() {
@@ -160,11 +160,6 @@ class _KidDashboardPageState extends State<KidDashboardPage>
     _watchingMemberId = member.id;
     _lastSeenLevel = null;
 
-    // Reset Silent Ninja session tracking for the new member.
-    _sessionRequiredTotal = 0;
-    _sessionRequiredCompleted = 0;
-    _silentNinjaTriggered = false;
-
     // Start AppState-level kid streams (for rewards, etc.)
     _app.startKidStreams(member.id);
 
@@ -190,14 +185,6 @@ class _KidDashboardPageState extends State<KidDashboardPage>
 
       if (!mounted) return;
       setState(() {
-        // On first load, snapshot how many required chores need to be done
-        // so we can track Silent Ninja progress for this session.
-        if (!_todayAssignmentsBootstrapped) {
-          _sessionRequiredTotal =
-              filtered.where((a) => !a.bonus && a.status == AssignmentStatus.assigned).length;
-          _sessionRequiredCompleted = 0;
-          _silentNinjaTriggered = false;
-        }
         _todayAllFamilyAssignments = all;
         _todayAssignmentsForKid = filtered;
         _todayAssignmentsBootstrapped = true;
@@ -301,11 +288,7 @@ class _KidDashboardPageState extends State<KidDashboardPage>
     final allForKid = _todayAssignmentsForKid;
 
     final requiredTodos =
-        allForKid
-            .where(
-              (a) => a.bonus != true && a.status == AssignmentStatus.assigned,
-            )
-            .toList()
+        allForKid.where(isRequiredTodo).toList()
           ..sort(_byDueThenTitle);
 
     final bonusTodos =
@@ -811,14 +794,26 @@ class _KidDashboardPageState extends State<KidDashboardPage>
         return;
       }
 
-      // Track Silent Ninja progress (required chores only).
-      bool silentNinja = false;
-      if (!a.bonus && !_silentNinjaTriggered) {
-        _sessionRequiredCompleted++;
-        if (_sessionRequiredTotal > 0 &&
-            _sessionRequiredCompleted >= _sessionRequiredTotal) {
-          _silentNinjaTriggered = true;
-          silentNinja = true;
+      // Ask the server, now that this chore is saved. The list on screen can
+      // be a moment behind, and a guess either way gets the title wrong.
+      var silentNinja = false;
+      if (!a.bonus &&
+          !app.members.any(
+            (m) =>
+                m.id == a.memberId &&
+                m.ownedCosmetics.contains('title_silent_ninja'),
+          )) {
+        try {
+          silentNinja = isSilentNinjaEarned(
+            await app.repo.fetchChoresForDay(
+              a.familyId,
+              a.memberId,
+              a.due ?? DateTime.now(),
+            ),
+          );
+        } catch (e) {
+          // No title this time. The chore itself is already saved.
+          debugPrint('Silent Ninja check failed: $e');
         }
       }
 
@@ -844,8 +839,11 @@ class _KidDashboardPageState extends State<KidDashboardPage>
 
       if (!mounted) return;
 
-      if (newTitles.isNotEmpty) {
-        await _showTitleUnlockDialogs(newTitles);
+      final unseenTitles = newTitles
+          .where((t) => _shownTitles.add('${a.memberId}:${t.id}'))
+          .toList();
+      if (unseenTitles.isNotEmpty) {
+        await _showTitleUnlockDialogs(unseenTitles);
       }
 
       if (mounted) {
@@ -1441,7 +1439,7 @@ class _TodoList extends StatelessWidget {
                                         strokeWidth: 2,
                                       ),
                                     )
-                                  : const Text('Mark done'),
+                                  : Text(isRejected ? 'Try again' : 'Mark done'),
                             ),
                     );
                   }, childCount: items.length),

@@ -687,6 +687,8 @@ Future<void> undoAssignmentCompletion(
 
       tx.update(asnRef, {
         'status': 'rejected',
+        // A redo without a new photo must not send the rejected one again.
+        'proof': null,
         'undoLedger': mergeUndoLedger(raw['undoLedger'], {
           'v': 1,
           'badgeCoinsReversed': true,
@@ -747,6 +749,22 @@ Future<void> undoAssignmentCompletion(
   /// Returns true if every non-bonus assignment for [memberId] on [dayKey]
   /// is completed — treating [completingAssignmentId] as completed regardless
   /// of its current Firestore status (it is being completed right now).
+  /// A kid's chores for [day], read from the server so a chore saved a
+  /// moment ago is included. Throws when the server cannot be reached.
+  Future<List<Assignment>> fetchChoresForDay(
+    String familyId,
+    String memberId,
+    DateTime day,
+  ) async {
+    // No filter on `bonus`: chores a parent assigns by hand are stored
+    // without that field, and a filter would leave them out.
+    final snap = await assignmentsColl(firebaseDB, familyId)
+        .where('memberId', isEqualTo: memberId)
+        .where('dayKey', isEqualTo: _dayKeyFor(day))
+        .get(const GetOptions(source: Source.server));
+    return snap.docs.map(Assignment.fromDoc).toList();
+  }
+
   Future<bool> _allNonBonusChoresDone(
     String familyId,
     String memberId,
