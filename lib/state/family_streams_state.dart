@@ -103,18 +103,8 @@ extension AppStateFamilyStreams on AppState {
     });
 
     // Family-level "assigned" assignments (for avatars + assign sheet)
-    _familyAssignedSub?.cancel();
-    _familyAssignedSub =
-        _watchAssignmentsForFamily(familyId, AssignmentStatus.assigned).listen((
-          list,
-        ) {
-          familyAssignedVN.value = list;
-        });
-
-    _missedSub?.cancel();
-    _missedSub = _watchMissedAssignmentsForFamily(familyId).listen((list) {
-      missedAssignmentsVN.value = list;
-    });
+    _watchFamilyAssigned(familyId);
+    _startDayWatch();
 
     _schedulesSub?.cancel();
     _schedulesSub = repo.watchAllChoreMemberSchedules(familyId).listen((list) {
@@ -138,24 +128,66 @@ extension AppStateFamilyStreams on AppState {
     });
   }
 
-  // Assignment streams (family-level)
-  Stream<List<Assignment>> _watchMissedAssignmentsForFamily(String familyId) {
-    final db = FirebaseFirestore.instance;
+  void _watchFamilyAssigned(String familyId) {
+    _familyAssignedSub?.cancel();
+    _familyAssignedSub =
+        _watchAssignmentsForFamily(familyId, AssignmentStatus.assigned).listen((
+          list,
+        ) {
+          familyAssignedVN.value = list;
+        });
+  }
 
-    final now = DateTime.now();
-    final today = DateTime(now.year, now.month, now.day);
-    final todayTs = Timestamp.fromDate(today);
+  // ───────────────────────────────────────────────────────────────────────────
+  // Day rollover: "today" streams filter on the day they were started with.
+  // ───────────────────────────────────────────────────────────────────────────
+  void _startDayWatch() {
+    _todayKey = _dateKey(DateTime.now());
+    // A phone pauses timers in the background, so also check on resume.
+    _resumeListener ??= AppLifecycleListener(onResume: checkDayRollover);
+    _armMidnightTimer();
+  }
 
-    // Missed = status == 'assigned' AND due < today (i.e., old assignments)
-    Query q = db
-        .collection('families')
-        .doc(familyId)
-        .collection('assignments')
-        .where('status', isEqualTo: 'assigned')
-        .where('due', isLessThan: todayTs)
-        .orderBy('due', descending: true);
+  void _stopDayWatch() {
+    _midnightTimer?.cancel();
+    _midnightTimer = null;
+    _resumeListener?.dispose();
+    _resumeListener = null;
+  }
 
-    return q.snapshots().map((s) => s.docs.map(Assignment.fromDoc).toList());
+  void _armMidnightTimer() {
+    _midnightTimer?.cancel();
+    // A little past midnight, so the clock is surely on the new day.
+    _midnightTimer = Timer(
+      untilNextLocalMidnight(DateTime.now()) + const Duration(seconds: 2),
+      checkDayRollover,
+    );
+  }
+
+  /// Moves every "today" view to the current day if the date has changed, and
+  /// makes sure today's chores exist. Safe to call at any time.
+  Future<void> checkDayRollover() async {
+    final famId = _familyId;
+    if (famId == null) return;
+    _armMidnightTimer();
+
+    final key = _dateKey(DateTime.now());
+    if (key != _todayKey) {
+      _todayKey = key;
+      _watchFamilyAssigned(famId);
+      for (final memberId in _kidAssignedSubs.keys.toList()) {
+        startKidStreams(memberId);
+      }
+      _notifyStateChanged();
+    }
+
+    try {
+      // Kids back from a trip first, so they get chores for the new day.
+      await checkAndRestoreReturningKids();
+      await ensureAssignmentsForTodayCached();
+    } catch (e) {
+      debugPrint('checkDayRollover: $e');
+    }
   }
 
   Stream<List<Assignment>> _watchReviewQueue(String familyId) {

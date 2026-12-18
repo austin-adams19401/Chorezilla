@@ -80,6 +80,7 @@ class _KidDashboardPageState extends State<KidDashboardPage>
   List<Assignment> _todayAssignmentsForKid = [];
   List<Assignment> _todayAllFamilyAssignments = [];
   bool _todayAssignmentsBootstrapped = false;
+  String? _boundDayKey;
 
   // Chores submitted here whose new status the stream has not delivered yet.
   final _submittedIds = <String>{};
@@ -148,10 +149,13 @@ class _KidDashboardPageState extends State<KidDashboardPage>
       return;
     }
 
-    // Avoid rebinding if we're already watching this kid and stream exists.
-    if (_watchingMemberId == member.id && _todayAssignmentsSub != null) {
+    // Avoid rebinding if we're already watching this kid, today.
+    if (_watchingMemberId == member.id &&
+        _todayAssignmentsSub != null &&
+        _boundDayKey == _app.todayKey) {
       return;
     }
+    _boundDayKey = _app.todayKey;
 
     // Stop previous AppState kid streams when switching kids
     if (_watchingMemberId != null && _watchingMemberId != member.id) {
@@ -260,7 +264,8 @@ class _KidDashboardPageState extends State<KidDashboardPage>
     }
 
         // If currentMember changed under us (via profile switcher), re-bind streams.
-    if (_watchingMemberId != member.id) {
+    // The same after midnight: the today stream filters on the day it started.
+    if (_watchingMemberId != member.id || _boundDayKey != app.todayKey) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (!mounted) return;
         _bindStreamsForMember(member);

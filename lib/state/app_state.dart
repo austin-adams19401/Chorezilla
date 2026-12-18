@@ -2,6 +2,7 @@ library;
 
 // lib/state/app_state.dart
 import 'dart:async';
+import 'package:chorezilla/logic/day_rollover.dart';
 import 'package:chorezilla/logic/parent_name.dart';
 import 'package:chorezilla/logic/streak_badges.dart';
 import 'package:chorezilla/models/award.dart';
@@ -183,8 +184,6 @@ class AppState extends ChangeNotifier {
   );
   final ValueNotifier<List<Assignment>> reviewQueueVN =
       ValueNotifier<List<Assignment>>(<Assignment>[]);
-  final ValueNotifier<List<Assignment>> missedAssignmentsVN =
-      ValueNotifier<List<Assignment>>(<Assignment>[]);
 
   // All "assigned" assignments for the current family (used for avatars / assign sheet)
   final ValueNotifier<List<Assignment>> familyAssignedVN =
@@ -206,11 +205,17 @@ class AppState extends ChangeNotifier {
   List<Chore> get chores => choresVN.value;
   List<Assignment> get reviewQueue => reviewQueueVN.value;
   List<Assignment> get familyAssigned => familyAssignedVN.value;
-  List<Assignment> get missedAssignments => missedAssignmentsVN.value;
   List<Reward> _rewards = const [];
   bool _rewardsBootstrapped = false;
 
   String? _ensuredAssignmentsDayKey;
+
+  /// The day (`yyyy-MM-dd`) the "today" streams are showing. Screens with
+  /// their own today stream re-bind when this changes.
+  String get todayKey => _todayKey;
+  String _todayKey = '';
+  Timer? _midnightTimer;
+  AppLifecycleListener? _resumeListener;
   Future<void>? _ensureAssignmentsInFlight;
 
   List<Reward> get rewards => _rewards;
@@ -243,7 +248,6 @@ class AppState extends ChangeNotifier {
   StreamSubscription<List<Chore>>? _choresSub;
   StreamSubscription<List<Assignment>>? _reviewSub;
   StreamSubscription<List<Assignment>>? _familyAssignedSub;
-  StreamSubscription<List<Assignment>>? _missedSub;
   StreamSubscription<List<Assignment>>? _historyAssignmentsSub;
   StreamSubscription<List<Assignment>>? _monthRangeAssignmentsSub;
   List<Assignment> _monthRangeAssignments = const [];
@@ -307,7 +311,7 @@ class AppState extends ChangeNotifier {
     await _choresSub?.cancel();
     await _reviewSub?.cancel();
     await _familyAssignedSub?.cancel();
-    await _missedSub?.cancel();
+    _stopDayWatch();
     await _historyAssignmentsSub?.cancel();
     await _monthRangeAssignmentsSub?.cancel();
     await _rewardsSub?.cancel();
@@ -315,7 +319,7 @@ class AppState extends ChangeNotifier {
     await _schedulesSub?.cancel();
 
     _familySub = _membersSub = _choresSub = _reviewSub = _familyAssignedSub =
-        _missedSub = _historyAssignmentsSub = _monthRangeAssignmentsSub =
+        _historyAssignmentsSub = _monthRangeAssignmentsSub =
         _pendingRewardsSub = _schedulesSub = null;
     _monthRangeAssignments = const [];
     _monthRangeStart = _monthRangeEnd = null;
@@ -373,7 +377,7 @@ class AppState extends ChangeNotifier {
     _membersSub?.cancel();
     _choresSub?.cancel();
     _reviewSub?.cancel();
-    _missedSub?.cancel();
+    _stopDayWatch();
     _historyAssignmentsSub?.cancel();
     _monthRangeAssignmentsSub?.cancel();
     _familyAssignedSub?.cancel();
