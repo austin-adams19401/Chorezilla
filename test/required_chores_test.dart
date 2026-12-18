@@ -37,63 +37,45 @@ void main() {
   });
 
   group('Silent Ninja', () {
-    bool earned(List<Assignment> todays, Assignment done) =>
-        isSilentNinjaEarned(todays: todays, justCompleted: done);
-
-    test('chores that load after the first one still have to be done', () {
-      final a = _chore('a');
-      expect(earned([a, _chore('b'), _chore('c'), _chore('d')], a), isFalse);
+    test('every required chore has to be submitted or completed', () {
       expect(
-        earned([
-          _chore('a', completed),
-          _chore('b', pending),
-          _chore('c', completed),
-          _chore('d'),
-        ], _chore('d')),
+        isSilentNinjaEarned([_chore('a', completed), _chore('b', pending)]),
         isTrue,
       );
-    });
-
-    test('the only chore counts before its new status arrives', () {
-      expect(earned([_chore('a')], _chore('a')), isTrue);
+      expect(
+        isSilentNinjaEarned([
+          _chore('a', completed),
+          _chore('b', pending),
+          _chore('c'),
+        ]),
+        isFalse,
+      );
     });
 
     test('a chore that was undone or rejected is still required', () {
-      final b = _chore('b');
-      expect(earned([_chore('a', assigned), b], b), isFalse);
-      expect(earned([_chore('a', rejected), b], b), isFalse);
-      // Redoing the rejected one last finishes the day.
       expect(
-        earned([_chore('a', rejected), _chore('b', pending)], _chore('a')),
-        isTrue,
+        isSilentNinjaEarned([_chore('a', rejected), _chore('b', pending)]),
+        isFalse,
+      );
+      expect(
+        isSilentNinjaEarned([_chore('a', assigned), _chore('b', completed)]),
+        isFalse,
       );
     });
 
-    test(
-      'a chore submitted a moment ago counts before the list catches up',
-      () {
-        final list = [_chore('a'), _chore('b')];
-        expect(earned(list, _chore('b')), isFalse);
-        expect(
-          isSilentNinjaEarned(
-            todays: list,
-            justCompleted: _chore('b'),
-            submittedIds: {'a'},
-          ),
-          isTrue,
-        );
-      },
-    );
-
     test('bonus chores never count toward it or against it', () {
-      final bonus = _chore('x', assigned, true);
-      expect(earned([_chore('a', completed), bonus], bonus), isFalse);
-      expect(earned([_chore('a'), bonus], _chore('a')), isTrue);
+      expect(
+        isSilentNinjaEarned([
+          _chore('a', completed),
+          _chore('x', assigned, true),
+        ]),
+        isTrue,
+      );
+      expect(isSilentNinjaEarned([_chore('x', completed, true)]), isFalse);
     });
 
-    test('a list that is empty or for another kid earns nothing', () {
-      expect(earned([], _chore('a')), isFalse);
-      expect(earned([_chore('z', completed)], _chore('a')), isFalse);
+    test('a day with no chores earns nothing', () {
+      expect(isSilentNinjaEarned([]), isFalse);
     });
   });
 }

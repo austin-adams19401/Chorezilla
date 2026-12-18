@@ -82,11 +82,8 @@ class _KidDashboardPageState extends State<KidDashboardPage>
   bool _todayAssignmentsBootstrapped = false;
   String? _boundDayKey;
 
-  // Chores this screen is submitting right now. The stream may not show
-  // them as done yet.
-  final _submittedIds = <String>{};
-  // Two chores finished together must not both unlock Silent Ninja.
-  bool _silentNinjaRequested = false;
+  // Two chores finished together can both report the same new title.
+  final _shownTitleIds = <String>{};
 
   @override
   void initState() {
@@ -172,8 +169,7 @@ class _KidDashboardPageState extends State<KidDashboardPage>
     // Local "today" stream – same as ParentTodayTab, filtered by memberId
     _todayAssignmentsSub?.cancel();
     _todayAssignmentsBootstrapped = false;
-    _submittedIds.clear();
-    _silentNinjaRequested = false;
+    _shownTitleIds.clear();
     _todayAssignmentsForKid = [];
     _todayAllFamilyAssignments = [];
 
@@ -192,11 +188,6 @@ class _KidDashboardPageState extends State<KidDashboardPage>
       );
 
       if (!mounted) return;
-      // Once the stream shows a submitted chore as done, trust the stream, so
-      // a later rejection counts again.
-      _submittedIds.removeWhere(
-        (id) => !filtered.any((a) => a.id == id && isRequiredTodo(a)),
-      );
       setState(() {
         _todayAllFamilyAssignments = all;
         _todayAssignmentsForKid = filtered;
@@ -710,7 +701,6 @@ class _KidDashboardPageState extends State<KidDashboardPage>
 
     setState(() => _busyIds.add(a.id));
     void Function()? releaseCapture;
-    var requestedNinja = false;
 
     try {
       File? file;
@@ -794,8 +784,6 @@ class _KidDashboardPageState extends State<KidDashboardPage>
       releaseCapture?.call();
 
       // Existing completion logic (status, XP, coins, streaks, etc.)
-      // Before the write, so the snapshot that shows it done can clear it.
-      if (!a.bonus) _submittedIds.add(a.id);
       final earned = await app.completeAssignment(a.id);
       if (!earned) {
         if (!mounted) return;
@@ -811,15 +799,28 @@ class _KidDashboardPageState extends State<KidDashboardPage>
         return;
       }
 
-      // Check now: a parent could reject this chore while a badge dialog is up.
-      final silentNinja =
-          !_silentNinjaRequested &&
-          isSilentNinjaEarned(
-            todays: _todayAssignmentsForKid,
-            justCompleted: a,
-            submittedIds: _submittedIds,
+      // Ask the server, now that this chore is saved. The list on screen can
+      // be a moment behind, and a guess either way gets the title wrong.
+      var silentNinja = false;
+      if (!a.bonus &&
+          !app.members.any(
+            (m) =>
+                m.id == a.memberId &&
+                m.ownedCosmetics.contains('title_silent_ninja'),
+          )) {
+        try {
+          silentNinja = isSilentNinjaEarned(
+            await app.repo.fetchRequiredChores(
+              a.familyId,
+              a.memberId,
+              a.due ?? DateTime.now(),
+            ),
           );
-      if (silentNinja) _silentNinjaRequested = requestedNinja = true;
+        } catch (e) {
+          // No title this time. The chore itself is already saved.
+          debugPrint('Silent Ninja check failed: $e');
+        }
+      }
 
       final todaysAssignments = app.getTodaysAssignmentsForMember(a.memberId);
       final badgeEvents = await app.checkAndAwardBadgesForKid(
@@ -843,8 +844,11 @@ class _KidDashboardPageState extends State<KidDashboardPage>
 
       if (!mounted) return;
 
-      if (newTitles.isNotEmpty) {
-        await _showTitleUnlockDialogs(newTitles);
+      final unseenTitles = newTitles
+          .where((t) => _shownTitleIds.add(t.id))
+          .toList();
+      if (unseenTitles.isNotEmpty) {
+        await _showTitleUnlockDialogs(unseenTitles);
       }
 
       if (mounted) {
@@ -866,16 +870,11 @@ class _KidDashboardPageState extends State<KidDashboardPage>
         }
       }
     } catch (e) {
-      // The title may not have been saved, so let a later chore ask again.
-      if (requestedNinja) _silentNinjaRequested = false;
       if (!mounted) return;
       ScaffoldMessenger.of(
         context,
       ).showSnackBar(SnackBar(content: Text('Error: $e')));
     } finally {
-      // From here the stream is the only word on this chore, so a later
-      // rejection is never hidden.
-      _submittedIds.remove(a.id);
       releaseCapture?.call();
       if (mounted) setState(() => _busyIds.remove(a.id));
     }
