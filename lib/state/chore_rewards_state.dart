@@ -524,6 +524,7 @@ extension AppStateWrites on AppState {
         'status': 'assigned',
         'due': Timestamp.fromDate(normalizedDue),
         'dayKey': dayKey,
+        'bonus': chore.bonusOnly,
         'assignedAt': FieldValue.serverTimestamp(),
         'createdAt': FieldValue.serverTimestamp(),
       });

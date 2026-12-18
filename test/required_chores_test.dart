@@ -36,6 +36,45 @@ void main() {
     expect(isRequiredTodo(_chore('a', rejected, true)), isFalse);
   });
 
+  group('streak day', () {
+    test('the chore being completed right now counts as done', () {
+      expect(allRequiredChoresDone([_chore('a')], 'a'), isTrue);
+      expect(
+        allRequiredChoresDone([_chore('a'), _chore('b', completed)], 'a'),
+        isTrue,
+      );
+    });
+
+    test('any other required chore has to be completed', () {
+      for (final open in [assigned, pending, rejected]) {
+        expect(
+          allRequiredChoresDone([_chore('a'), _chore('b', open)], 'a'),
+          isFalse,
+        );
+      }
+    });
+
+    test('bonus chores never count toward it or against it', () {
+      expect(
+        allRequiredChoresDone([_chore('a'), _chore('x', assigned, true)], 'a'),
+        isTrue,
+      );
+      // Finishing a bonus chore after the required ones are all done.
+      expect(
+        allRequiredChoresDone([
+          _chore('a', completed),
+          _chore('x', assigned, true),
+        ], 'x'),
+        isTrue,
+      );
+      expect(allRequiredChoresDone([_chore('x', assigned, true)], 'x'), isFalse);
+    });
+
+    test('a day with no chores does not count', () {
+      expect(allRequiredChoresDone([], 'a'), isFalse);
+    });
+  });
+
   group('Silent Ninja', () {
     test('every required chore has to be submitted or completed', () {
       expect(
