@@ -750,7 +750,11 @@ extension AppStateWrites on AppState {
       debugPrint(
         'ensureAssignmentsForTodayCached: awaiting in-flight ensure...',
       );
-      await inflight;
+      try {
+        await inflight;
+      } catch (_) {
+        // That run failed. Fall through and try again here.
+      }
       // A run that started just before midnight was for yesterday.
       if (_ensuredAssignmentsDayKey == dayKey) return;
       return ensureAssignmentsForTodayCached(force: force);
