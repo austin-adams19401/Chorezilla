@@ -746,9 +746,6 @@ Future<void> undoAssignmentCompletion(
     if (deleting > 0) await batch.commit();
   }
 
-  /// Returns true if every non-bonus assignment for [memberId] on [dayKey]
-  /// is completed — treating [completingAssignmentId] as completed regardless
-  /// of its current Firestore status (it is being completed right now).
   /// A kid's chores for [day], read from the server so a chore saved a
   /// moment ago is included. Throws when the server cannot be reached.
   Future<List<Assignment>> fetchChoresForDay(
@@ -765,28 +762,27 @@ Future<void> undoAssignmentCompletion(
     return snap.docs.map(Assignment.fromDoc).toList();
   }
 
+  /// Returns true if every non-bonus assignment for [memberId] on [dayKey]
+  /// is completed, treating [completingAssignmentId] as completed regardless
+  /// of its current Firestore status (it is being completed right now).
   Future<bool> _allNonBonusChoresDone(
     String familyId,
     String memberId,
     String dayKey,
     String completingAssignmentId,
   ) async {
+    // No filter on `bonus`: a document without that field is a required
+    // chore, and a filter would leave it out.
     final snap =
         await assignmentsColl(firebaseDB, familyId)
             .where('memberId', isEqualTo: memberId)
             .where('dayKey', isEqualTo: dayKey)
-            .where('bonus', isEqualTo: false)
             .get();
 
-    if (snap.docs.isEmpty) return false;
-
-    for (final doc in snap.docs) {
-      if (doc.id == completingAssignmentId) continue;
-      final s = (doc.data() as Map<String, dynamic>)['status'] as String?;
-      if (s != 'completed') return false;
-    }
-
-    return true;
+    return allRequiredChoresDone(
+      snap.docs.map(Assignment.fromDoc).toList(),
+      completingAssignmentId,
+    );
   }
 
   /// Returns Firestore field updates for streak progression.

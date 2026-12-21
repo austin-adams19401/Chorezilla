@@ -4,6 +4,7 @@ library;
 import 'package:chorezilla/constants/default_rewards.dart';
 import 'package:chorezilla/logic/bonus_claim.dart';
 import 'package:chorezilla/logic/parent_name.dart';
+import 'package:chorezilla/logic/required_chores.dart';
 import 'package:chorezilla/models/chore_member_schedule.dart';
 import 'package:chorezilla/models/recurrance.dart';
 import 'package:chorezilla/models/reward_redemption.dart';
